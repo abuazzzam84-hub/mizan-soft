@@ -43,7 +43,7 @@ jobs:
       
       - name: Initialize Capacitor Android Platform
         run: |
-          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npm install --legacy-peer-deps --no-save @capacitor/core @capacitor/cli @capacitor/android
           if [ ! -d "android" ]; then
             npx cap add android
           fi
@@ -75,7 +75,7 @@ jobs:
       - run: npm run build
       - name: Package Windows NSIS & Portable EXE via Electron Builder
         run: |
-          npm install --no-save electron electron-builder
+          npm install --legacy-peer-deps --no-save electron electron-builder
           npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.directories.output=release-win --config.extraMetadata.main=electron/main.cjs --config.files="dist/**/*" --config.files="electron/**/*"
       - name: Upload Windows EXE Artifacts
         uses: actions/upload-artifact@v4
