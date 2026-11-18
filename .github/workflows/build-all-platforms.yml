@@ -62,23 +62,24 @@ jobs:
             android/app/build/outputs/bundle/release/*.aab
 
   build-windows-exe:
-    name: Build Windows Desktop Installer (.exe)
-    needs: build-web-pwa
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-         
-      - run: npm install --legacy-peer-deps
-      - run: npm run build
-      - name: Package Windows NSIS & Portable EXE via Electron Builder
-        run: |
-          npm install --legacy-peer-deps --no-save electron electron-builder
-          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.directories.output=release-win --config.extraMetadata.main=electron/main.cjs --config.files="dist/**/*" --config.files="electron/**/*"
-      - name: Upload Windows EXE Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: mizan-soft-windows-exe
-          path: release-win/*.exe
+      name: Build Windows Desktop Installer (.exe)
+      needs: build-web-pwa
+      runs-on: windows-latest
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with:
+            node-version: 22
+  
+        - run: npm install --legacy-peer-deps
+        - run: npm run build
+        - name: Package Windows NSIS & Portable EXE via Electron Builder
+          run: |
+            npm install --legacy-peer-deps --no-save electron electron-builder
+            npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.directories.output=release-win --publish never
+        - name: Upload Windows EXE Artifacts
+          uses: actions/upload-artifact@v4
+          with:
+            name: mizan-soft-windows-exe
+            path: release-win/*.exe
+   
