@@ -15,7 +15,7 @@ jobs:
         with:
           node-version: 22
          
-      - run: npm install
+      - run: npm install --legacy-peer-deps
       - run: npm run lint
       - run: npm run build
       - name: Upload Web PWA Dist Artifact
@@ -38,8 +38,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm install
+      - run: npm install --legacy-peer-deps
       - run: npm run build
+      
       - name: Initialize Capacitor Android Platform
         run: |
           npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
@@ -70,7 +71,7 @@ jobs:
         with:
           node-version: 22
          
-      - run: npm install
+      - run: npm install --legacy-peer-deps
       - run: npm run build
       - name: Package Windows NSIS & Portable EXE via Electron Builder
         run: |
