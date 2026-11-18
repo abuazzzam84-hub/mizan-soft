@@ -56,11 +56,11 @@ jobs:
       - name: Upload Android APK & AAB Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: mizan-soft-android-apk-aab
-            path:|
+         name: mizan-soft-android-apk-aab
+         path: |
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
-
+      
   build-windows-exe:
     name: Build Windows Desktop Installer (.exe)
     needs: build-web-pwa
