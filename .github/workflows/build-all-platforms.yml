@@ -61,25 +61,42 @@ jobs:
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
 
-  build-windows-exe:
-      name: Build Windows Desktop Installer (.exe)
-      needs: build-web-pwa
-      runs-on: windows-latest
-      steps:
-        - uses: actions/checkout@v4
-        - uses: actions/setup-node@v4
-          with:
-            node-version: 22
-  
-        - run: npm install --legacy-peer-deps
-        - run: npm run build
-        - name: Package Windows NSIS & Portable EXE via Electron Builder
-          run: |
-            npm install --legacy-peer-deps --no-save electron electron-builder
-            npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.directories.output=release-win --publish never
-        - name: Upload Windows EXE Artifacts
-          uses: actions/upload-artifact@v4
-          with:
-            name: mizan-soft-windows-exe
-            path: release-win/*.exe
-   
+build-windows-exe:
+    name: Build Windows Desktop Installer (.exe)
+    needs: build-web-pwa
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - name: Create Electron Entry & Package Windows EXE
+        shell: pwsh
+        run: |
+          @'
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280,
+              height: 800,
+              autoHideMenuBar: true,
+              webPreferences: { nodeIntegration: false, contextIsolation: true }
+            });
+            win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+          }
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          '@ | Set-Content -Path electron-main.js -Encoding UTF8
+          npm install --legacy-peer-deps --no-save electron electron-builder
+          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.extraMetadata.main=electron-main.js --config.files="dist/**/*" --config.files="electron-main.js" --config.directories.output=release-win --publish never
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-soft-windows-exe
+          path: release-win/*.exe
+          path: release-win/*.exe
+ 
