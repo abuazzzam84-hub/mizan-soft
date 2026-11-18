@@ -57,11 +57,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mizan-soft-android-apk-aab
-          path: |
+            path:|
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/bundle/release/*.aab
 
-build-windows-exe:
+  build-windows-exe:
     name: Build Windows Desktop Installer (.exe)
     needs: build-web-pwa
     runs-on: windows-latest
@@ -97,6 +97,8 @@ build-windows-exe:
         uses: actions/upload-artifact@v4
         with:
           name: mizan-soft-windows-exe
-          path: release-win/*.exe
-          path: release-win/*.exe
- 
+          path: release-win/*.exe          
+          
+          
+            android/app/build/outputs/bundle/release/*.aab
+
