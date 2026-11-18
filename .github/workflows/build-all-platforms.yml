@@ -90,15 +90,17 @@ jobs:
           }
           app.whenReady().then(createWindow);
           app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-          '@ | Set-Content -Path electron-main.js -Encoding UTF8
+          '@ | Set-Content -Path electron-main.cjs -Encoding UTF8
           npm install --legacy-peer-deps --no-save electron electron-builder
-          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.extraMetadata.main=electron-main.js --config.files="dist/**/*" --config.files="electron-main.js" --config.directories.output=release-win --publish never
+          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.extraMetadata.name="mizan-soft" --config.extraMetadata.version="1.0.0" --config.extraMetadata.main=electron-main.cjs --config.win.icon=public/logo.png --config.files="dist/**/*" --config.files="electron-main.cjs" --config.directories.output=release-win --publish never
       - name: Upload Windows EXE Artifacts
+          
+     
         uses: actions/upload-artifact@v4
         with:
           name: mizan-soft-windows-exe
           path: release-win/*.exe          
           
           
-            android/app/build/outputs/bundle/release/*.aab
+           
 
