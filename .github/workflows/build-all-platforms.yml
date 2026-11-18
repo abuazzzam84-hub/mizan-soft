@@ -51,8 +51,10 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease
           keytool -genkey -v -keystore release.keystore -alias mizansoft -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Mizan Soft, OU=IT, O=Mizan Soft, L=Tarim, S=Hadhramaut, C=YE"
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* \vert{} tail -n 1)$BUILD_TOOLS/zipalign -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-aligned.apk
-          $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:123456 --key-pass pass:123456 --out app/build/outputs/apk/release/mizan-soft-release.apk app/build/outputs/apk/release/app-release-aligned.apk
+          ZIPALIGN=$(find $ANDROID_HOME/build-tools -name "zipalign" | sort | tail -n 1)
+          APKSIGNER=$(find $ANDROID_HOME/build-tools -name "apksigner" | sort | tail -n 1)
+          "$ZIPALIGN" -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-aligned.apk
+          "$APKSIGNER" sign --ks release.keystore --ks-pass pass:123456 --key-pass pass:123456 --out app/build/outputs/apk/release/mizan-soft-release.apk app/build/outputs/apk/release/app-release-aligned.apk
           jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass 123456 -keypass 123456 app/build/outputs/bundle/release/app-release.aab mizansoft
       - name: Upload Android APK & AAB
         uses: actions/upload-artifact@v4
@@ -61,34 +63,3 @@ jobs:
           path: |
             android/app/build/outputs/apk/release/mizan-soft-release.apk
             android/app/build/outputs/bundle/release/app-release.aab
-
-  build-windows:
-    name: Build Windows Desktop Installer (.exe)
-    needs: build-web-pwa
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install --legacy-peer-deps
-      - run: npm run build
-      - name: Create Electron Entry & Package Windows EXE
-        shell: pwsh
-        run: |
-          @'
-          const { app, BrowserWindow } = require('electron');
-          const path = require('path');
-          function createWindow() {
-            const win = new BrowserWindow({
-              width: 1280,
-              height: 800,
-              autoHideMenuBar: true,
-              webPreferences: { nodeIntegration: false, contextIsolation: true }
-            });
-            win.loadFile(path.join(__dirname, 'dist', 'index.html'));
-          }
-          app.whenReady().then(createWindow);
-          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-          '@ | Set-Content -Path electron-main.cjs -Encoding UTF8
-          npm install --legacy-peer-deps --no-save electron electron
