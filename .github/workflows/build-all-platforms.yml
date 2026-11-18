@@ -92,7 +92,7 @@ jobs:
           app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
           '@ | Set-Content -Path electron-main.cjs -Encoding UTF8
           npm install --legacy-peer-deps --no-save electron electron-builder
-          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.extraMetadata.name="mizan-soft" --config.extraMetadata.version="1.0.0" --config.extraMetadata.main=electron-main.cjs --config.win.icon=public/logo.png --config.files="dist/**/*" --config.files="electron-main.cjs" --config.directories.output=release-win --publish never
+          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.extraMetadata.name="mizan-soft" --config.extraMetadata.version="1.0.0" --config.extraMetadata.main=electron-main.cjs --config.win.icon=public/pwa-512x512.png --config.files="dist/**/*" --config.files="electron-main.cjs" --config.directories.output=release-win --publish never
       - name: Upload Windows EXE Artifacts
           
      
