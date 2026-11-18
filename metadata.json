@@ -1,0 +1,6 @@
+{
+  "name": "ميزان سوفت — Mizan Soft",
+  "description": "نظام محاسبة وإدارة متكامل ثنائي اللغة يعمل بدون إنترنت — Integrated Bilingual Offline-First Accounting & Business Management System",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1087 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  Coins,
+  Crop,
+  Download,
+  Eraser,
+  Eye,
+  EyeOff,
+  FileSpreadsheet,
+  HardDrive,
+  Image as ImageIcon,
+  PenTool,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Stamp,
+  Trash2,
+  Upload,
+  UserPlus,
+} from 'lucide-react';
+import {
+  AppSettings,
+  BusinessIdentity,
+  CurrencyCode,
+  InventoryItem,
+  Language,
+  MizanDatabaseState,
+  Party,
+  UserRole,
+} from '../types/accounting';
+import { CURRENCY_META, t } from '../i18n/translations';
+import { ALL_CURRENCIES, saveLocalAccount } from '../db/storage';
+import {
+  export9SheetsExcel,
+  exportToExcel,
+  generateId,
+  importInventoryFromExcel,
+  importPartiesFromExcel,
+  makeImageBackgroundTransparent,
+  renderStampCanvasToDataUrl,
+} from '../utils/formatters';
+import { PrintableDocumentLayout } from './DocumentHeaderFooter';
+
+interface BusinessIdentitySettingsProps {
+  lang: Language;
+  state: MizanDatabaseState;
+  identity: BusinessIdentity;
+  settings: AppSettings;
+  onUpdateIdentity: (next: BusinessIdentity) => void;
+  onUpdateSettings: (next: AppSettings) => void;
+  onImportItems: (items: InventoryItem[]) => void;
+  onImportParties: (parties: Party[]) => void;
+  onOpenBackupCenter: () => void;
+  onFiscalReset: () => void;
+  onLoadDemo: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
+  onSafeExit: () => void;
+}
+
+export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> = ({
+  lang,
+  state,
+  identity,
+  settings,
+  onUpdateIdentity,
+  onUpdateSettings,
+  onImportItems,
+  onImportParties,
+  onOpenBackupCenter,
+  onFiscalReset,
+  onLoadDemo,
+  onExportBackup,
+  onImportBackup,
+  onSafeExit,
+}) => {
+  const [cropSource, setCropSource] = useState<string | null>(null);
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropOffsetX, setCropOffsetX] = useState(0);
+  const [cropOffsetY, setCropOffsetY] = useState(0);
+  const cropCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [sigMode, setSigMode] = useState<'draw' | 'upload'>('draw');
+  const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isDrawingRef = useRef(false);
+
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetPassInput, setResetPassInput] = useState('');
+  const [resetError, setResetError] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
+
+  // Staff creation form (Admin only)
+  const [newStaffUser, setNewStaffUser] = useState('');
+  const [newStaffPass, setNewStaffPass] = useState('');
+
+  useEffect(() => {
+    if (!cropSource || !cropCanvasRef.current) return;
+    const canvas = cropCanvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const img = new Image();
+    img.onload = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const baseScale = Math.min(canvas.width / img.width, canvas.height / img.height);
+      const scale = baseScale * cropZoom;
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      ctx.drawImage(
+        img,
+        (canvas.width - drawW) / 2 + cropOffsetX,
+        (canvas.height - drawH) / 2 + cropOffsetY,
+        drawW,
+        drawH
+      );
+    };
+    img.src = cropSource;
+  }, [cropSource, cropZoom, cropOffsetX, cropOffsetY]);
+
+  const flashSaved = (msg?: string) => {
+    setSavedNotice(msg || (lang === 'ar' ? 'تم الحفظ في قاعدة البيانات' : 'Saved to database'));
+    setTimeout(() => setSavedNotice(''), 2600);
+  };
+
+  const handleFileToDataUrl = (file: File, cb: (url: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') cb(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveCroppedLogo = () => {
+    if (!cropCanvasRef.current) return;
+    onUpdateIdentity({
+      ...identity,
+      logoDataUrl: cropCanvasRef.current.toDataURL('image/png'),
+      showLogo: true,
+    });
+    setCropSource(null);
+    setCropZoom(1);
+    setCropOffsetX(0);
+    setCropOffsetY(0);
+    flashSaved();
+  };
+
+  const handleGenerateDesignedStamp = () => {
+    const url = renderStampCanvasToDataUrl({
+      shape: identity.stampShape,
+      topText:
+        identity.stampTextTop ||
+        identity.businessName ||
+        (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft'),
+      bottomText: identity.stampTextBottom || (lang === 'ar' ? 'معتمد رسمياً' : 'Authorized'),
+      color: identity.stampColor,
+    });
+    onUpdateIdentity({ ...identity, stampMode: 'designer', stampDataUrl: url, showStamp: true });
+    flashSaved();
+  };
+
+  const handleUploadStamp = (file: File) => {
+    handleFileToDataUrl(file, async (rawUrl) => {
+      const transparentUrl = await makeImageBackgroundTransparent(rawUrl, 225);
+      onUpdateIdentity({
+        ...identity,
+        stampMode: 'upload',
+        stampDataUrl: transparentUrl,
+        showStamp: true,
+      });
+      flashSaved();
+    });
+  };
+
+  const handleUploadSignature = (file: File) => {
+    handleFileToDataUrl(file, async (rawUrl) => {
+      const transparentUrl = await makeImageBackgroundTransparent(rawUrl, 225);
+      onUpdateIdentity({ ...identity, signatureDataUrl: transparentUrl, showSignature: true });
+      flashSaved();
+    });
+  };
+
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>, canvas: HTMLCanvasElement) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  const handleSigPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = sigCanvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture(e.pointerId);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    isDrawingRef.current = true;
+    const pt = getCanvasPoint(e, canvas);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pt.x, pt.y);
+  };
+
+  const handleSigPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawingRef.current) return;
+    const canvas = sigCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const pt = getCanvasPoint(e, canvas);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+  };
+
+  const handleCreateStaff = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStaffUser.trim() || !newStaffPass) return;
+    saveLocalAccount({
+      id: generateId('stf'),
+      username: newStaffUser.trim(),
+      password: newStaffPass,
+      role: 'Staff',
+      displayName: newStaffUser.trim(),
+      createdAt: new Date().toISOString().slice(0, 10),
+    });
+    setNewStaffUser('');
+    setNewStaffPass('');
+    flashSaved(lang === 'ar' ? 'تم إنشاء حساب الموظف بنجاح' : 'Staff account created');
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
+        <div>
+          <h2 className="text-xl font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            {t(lang, 'identityTitle')}
+          </h2>
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">
+            {t(lang, 'identitySubtitle')}
+          </p>
+        </div>
+        {savedNotice && (
+          <div className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white">
+            <Check className="h-4 w-4" />
+            {savedNotice}
+          </div>
+        )}
+      </div>
+
+      {/* 1 & 2: Business Profile + Logo */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
+          <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            1) {lang === 'ar' ? 'بيانات النشاط والفواتير' : 'Business Profile Details'}
+          </h3>
+          <div>
+            <label className="mb-1 block text-xs font-semibold">{t(lang, 'businessNameLabel')}</label>
+            <input
+              type="text"
+              value={identity.businessName}
+              onChange={(e) => onUpdateIdentity({ ...identity, businessName: e.target.value })}
+              placeholder={t(lang, 'businessNamePlaceholder')}
+              className="w-full rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] px-3.5 py-2.5 text-sm dark:bg-[#140B0E]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold">{t(lang, 'businessDescLabel')}</label>
+            <textarea
+              rows={2}
+              value={identity.descriptionAddressPhone}
+              onChange={(e) =>
+                onUpdateIdentity({ ...identity, descriptionAddressPhone: e.target.value })
+              }
+              placeholder={t(lang, 'businessDescPlaceholder')}
+              className="w-full rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] px-3.5 py-2.5 text-sm dark:bg-[#140B0E]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold">{t(lang, 'invoiceFooterLabel')}</label>
+            <input
+              type="text"
+              value={identity.invoiceFooter}
+              onChange={(e) => onUpdateIdentity({ ...identity, invoiceFooter: e.target.value })}
+              placeholder={t(lang, 'invoiceFooterPlaceholder')}
+              className="w-full rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] px-3.5 py-2.5 text-sm dark:bg-[#140B0E]"
+            />
+          </div>
+          <div className="border-t border-[#C88A2E]/20 pt-3">
+            <div className="mb-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              {t(lang, 'visibilityToggles')}
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {[
+                { key: 'showLogo' as const, label: t(lang, 'showLogoToggle') },
+                { key: 'showStamp' as const, label: t(lang, 'showStampToggle') },
+                { key: 'showSignature' as const, label: t(lang, 'showSignatureToggle') },
+              ].map((item) => {
+                const active = identity[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onUpdateIdentity({ ...identity, [item.key]: !active })}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      active
+                        ? 'border-[#5C1120] bg-[#5C1120] text-[#F7E3B5]'
+                        : 'border-neutral-300 bg-neutral-50 text-neutral-600 dark:border-neutral-700 dark:bg-[#140B0E]'
+                    }`}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    {active ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Logo */}
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
+          <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            2) {t(lang, 'logoSection')}
+          </h3>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-xl border border-dashed border-[#C88A2E]/60 bg-[#FCFAF7] dark:bg-[#140B0E]">
+              {identity.logoDataUrl ? (
+                <img
+                  src={identity.logoDataUrl}
+                  alt="Logo"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-contain p-1"
+                />
+              ) : (
+                <ImageIcon className="h-8 w-8 text-[#C88A2E]/60" />
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5C1120] px-3.5 py-2 text-xs font-bold text-[#F7E3B5]">
+                <Upload className="h-4 w-4" />
+                {t(lang, 'chooseFromGallery')}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleFileToDataUrl(f, setCropSource);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#C88A2E]/50 px-3.5 py-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                <Camera className="h-4 w-4" />
+                {t(lang, 'captureWithCamera')}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleFileToDataUrl(f, setCropSource);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {identity.logoDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateIdentity({ ...identity, logoDataUrl: null })}
+                  className="flex items-center gap-1 rounded-xl border border-red-300 px-3 py-2 text-xs font-semibold text-red-700"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t(lang, 'removeImage')}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {cropSource && (
+            <div className="rounded-xl border border-[#C88A2E] bg-[#FCFAF7] p-4 dark:bg-[#140B0E]">
+              <div className="mb-2 flex items-center justify-between text-xs font-bold">
+                <span className="flex items-center gap-1.5">
+                  <Crop className="h-4 w-4" />
+                  {t(lang, 'cropAndSave')}
+                </span>
+                <button type="button" onClick={() => setCropSource(null)}>
+                  {t(lang, 'cancel')}
+                </button>
+              </div>
+              <div className="flex flex-col items-center gap-3 sm:flex-row">
+                <canvas
+                  ref={cropCanvasRef}
+                  width={200}
+                  height={200}
+                  className="h-36 w-36 rounded-lg border border-[#C88A2E]/40 bg-white"
+                />
+                <div className="flex-1 space-y-2 text-xs">
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={2.5}
+                    step={0.1}
+                    value={cropZoom}
+                    onChange={(e) => setCropZoom(Number(e.target.value))}
+                    className="w-full accent-[#5C1120]"
+                  />
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    value={cropOffsetX}
+                    onChange={(e) => setCropOffsetX(Number(e.target.value))}
+                    className="w-full accent-[#5C1120]"
+                  />
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    value={cropOffsetY}
+                    onChange={(e) => setCropOffsetY(Number(e.target.value))}
+                    className="w-full accent-[#5C1120]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCroppedLogo}
+                    className="rounded-lg bg-[#5C1120] px-4 py-1.5 font-bold text-[#F7E3B5]"
+                  >
+                    {t(lang, 'cropAndSave')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 3 & 4: Official Stamp & Signature */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              3) {t(lang, 'stampSection')}
+            </h3>
+            <div className="flex rounded-lg border border-[#C88A2E]/25 bg-[#FCFAF7] p-1 dark:bg-[#140B0E]">
+              <button
+                type="button"
+                onClick={() => onUpdateIdentity({ ...identity, stampMode: 'designer' })}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  identity.stampMode === 'designer' ? 'bg-[#5C1120] text-[#F7E3B5]' : ''
+                }`}
+              >
+                {t(lang, 'stampDesignMode')}
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateIdentity({ ...identity, stampMode: 'upload' })}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  identity.stampMode === 'upload' ? 'bg-[#5C1120] text-[#F7E3B5]' : ''
+                }`}
+              >
+                {t(lang, 'stampUploadMode')}
+              </button>
+            </div>
+          </div>
+
+          {identity.stampMode === 'designer' ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={identity.stampShape}
+                  onChange={(e) =>
+                    onUpdateIdentity({
+                      ...identity,
+                      stampShape: e.target.value as 'circle' | 'rectangle',
+                    })
+                  }
+                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-xs dark:bg-[#140B0E]"
+                >
+                  <option value="circle">{t(lang, 'stampCircle')}</option>
+                  <option value="rectangle">{t(lang, 'stampRectangle')}</option>
+                </select>
+                <select
+                  value={identity.stampColor}
+                  onChange={(e) =>
+                    onUpdateIdentity({
+                      ...identity,
+                      stampColor: e.target.value as '#1e3a8a' | '#991b1b' | '#111827',
+                    })
+                  }
+                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-xs dark:bg-[#140B0E]"
+                >
+                  <option value="#1e3a8a">{t(lang, 'colorBlue')}</option>
+                  <option value="#991b1b">{t(lang, 'colorRed')}</option>
+                  <option value="#111827">{t(lang, 'colorBlack')}</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={identity.stampTextTop}
+                  onChange={(e) => onUpdateIdentity({ ...identity, stampTextTop: e.target.value })}
+                  placeholder={t(lang, 'stampTopText')}
+                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-xs dark:bg-[#140B0E]"
+                />
+                <input
+                  type="text"
+                  value={identity.stampTextBottom}
+                  onChange={(e) =>
+                    onUpdateIdentity({ ...identity, stampTextBottom: e.target.value })
+                  }
+                  placeholder={t(lang, 'stampBottomText')}
+                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-xs dark:bg-[#140B0E]"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleGenerateDesignedStamp}
+                  className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5]"
+                >
+                  <Stamp className="h-4 w-4" />
+                  {lang === 'ar' ? 'توليد وحفظ الختم' : 'Generate & Save Stamp'}
+                </button>
+                {identity.stampDataUrl && (
+                  <img
+                    src={identity.stampDataUrl}
+                    alt="Stamp"
+                    referrerPolicy="no-referrer"
+                    className="h-16 w-16 rounded-lg border bg-white object-contain p-1"
+                  />
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5C1120] px-3.5 py-2 text-xs font-bold text-[#F7E3B5]">
+                <Upload className="h-4 w-4" />
+                {t(lang, 'chooseFromGallery')}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleUploadStamp(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* Signature */}
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              4) {t(lang, 'signatureSection')}
+            </h3>
+            <div className="flex rounded-lg border border-[#C88A2E]/25 bg-[#FCFAF7] p-1 dark:bg-[#140B0E]">
+              <button
+                type="button"
+                onClick={() => setSigMode('draw')}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  sigMode === 'draw' ? 'bg-[#5C1120] text-[#F7E3B5]' : ''
+                }`}
+              >
+                {t(lang, 'signatureDrawMode')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSigMode('upload')}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  sigMode === 'upload' ? 'bg-[#5C1120] text-[#F7E3B5]' : ''
+                }`}
+              >
+                {t(lang, 'signatureUploadMode')}
+              </button>
+            </div>
+          </div>
+          {sigMode === 'draw' ? (
+            <div className="space-y-2.5">
+              <canvas
+                ref={sigCanvasRef}
+                width={460}
+                height={120}
+                onPointerDown={handleSigPointerDown}
+                onPointerMove={handleSigPointerMove}
+                onPointerUp={() => (isDrawingRef.current = false)}
+                onPointerLeave={() => (isDrawingRef.current = false)}
+                className="w-full touch-none rounded-xl border border-[#C88A2E]/45 bg-white cursor-crosshair"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const c = sigCanvasRef.current;
+                      c?.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+                    }}
+                    className="flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <Eraser className="h-3.5 w-3.5" />
+                    {t(lang, 'clearSignature')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const c = sigCanvasRef.current;
+                      if (!c) return;
+                      onUpdateIdentity({
+                        ...identity,
+                        signatureDataUrl: c.toDataURL('image/png'),
+                        showSignature: true,
+                      });
+                      flashSaved();
+                    }}
+                    className="flex items-center gap-1 rounded-lg bg-[#5C1120] px-3.5 py-1.5 text-xs font-bold text-[#F7E3B5]"
+                  >
+                    <PenTool className="h-3.5 w-3.5" />
+                    {t(lang, 'saveSignature')}
+                  </button>
+                </div>
+                {identity.signatureDataUrl && (
+                  <img
+                    src={identity.signatureDataUrl}
+                    alt="Sig"
+                    referrerPolicy="no-referrer"
+                    className="h-10 w-24 rounded border bg-white object-contain p-1"
+                  />
+                )}
+              </div>
+            </div>
+          ) : (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#5C1120] px-3.5 py-2 text-xs font-bold text-[#F7E3B5]">
+              <Upload className="h-4 w-4" />
+              {t(lang, 'chooseFromGallery')}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleUploadSignature(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
+      {/* 5. Currencies & Manual Exchange Rates (SAR, USD, OMR, AED, YER) + Default Currency */}
+      <div className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#C88A2E]/20 pb-3">
+          <div className="flex items-center gap-2">
+            <Coins className="h-5 w-5 text-[#C88A2E]" />
+            <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              {t(lang, 'currencyRatesTitle')}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold">{t(lang, 'defaultCurrencyLabel')}:</span>
+            <select
+              value={settings.defaultCurrency}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  defaultCurrency: e.target.value as CurrencyCode,
+                })
+              }
+              className="rounded-lg border border-[#C88A2E]/40 bg-[#FCFAF7] px-3 py-1.5 text-xs font-bold dark:bg-[#140B0E]"
+            >
+              {ALL_CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c} ({lang === 'ar' ? CURRENCY_META[c].nameAr : CURRENCY_META[c].nameEn})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {ALL_CURRENCIES.map((code) => {
+            const rate = settings.currencyRates[code] || { buyRate: 1, sellRate: 1 };
+            return (
+              <div
+                key={code}
+                className="rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3 text-xs dark:bg-[#140B0E]"
+              >
+                <div className="mb-2 font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  {code} · {lang === 'ar' ? CURRENCY_META[code].nameAr : CURRENCY_META[code].nameEn}
+                </div>
+                <div className="space-y-1.5">
+                  <div>
+                    <label className="block text-[11px] text-neutral-500">{t(lang, 'buyRate')}</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={rate.buyRate}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          currencyRates: {
+                            ...settings.currencyRates,
+                            [code]: { ...rate, buyRate: Number(e.target.value) || 0 },
+                          },
+                        })
+                      }
+                      className="font-tabular w-full rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1 text-xs font-bold dark:bg-[#1D1014]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-neutral-500">{t(lang, 'sellRate')}</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={rate.sellRate}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          currencyRates: {
+                            ...settings.currencyRates,
+                            [code]: { ...rate, sellRate: Number(e.target.value) || 0 },
+                          },
+                        })
+                      }
+                      className="font-tabular w-full rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1 text-xs font-bold dark:bg-[#1D1014]"
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 6. Universal Import & Export (Excel .xlsx / CSV & 9-Sheet Linked Workbook) + 4-Destination Backup */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
+          <h3 className="flex items-center gap-2 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
+            {t(lang, 'importExportTitle')}
+          </h3>
+
+          <button
+            type="button"
+            onClick={() => export9SheetsExcel(state, lang)}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            {t(lang, 'export9SheetsBtn')}
+          </button>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E]/45 px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]">
+              <Upload className="h-4 w-4" />
+              {t(lang, 'importItemsExcel')}
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    const items = await importInventoryFromExcel(f);
+                    if (items.length > 0) {
+                      onImportItems(items);
+                      flashSaved(
+                        lang === 'ar'
+                          ? `تم استيراد ${items.length} صنف بنجاح`
+                          : `Imported ${items.length} items`
+                      );
+                    }
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() =>
+                exportToExcel(
+                  'Inventory',
+                  'MizanSoft_Inventory',
+                  state.inventory.map((it) => ({
+                    SKU: it.sku,
+                    Barcode: it.barcode,
+                    Name: it.name,
+                    Category: it.category,
+                    Kind: it.kind,
+                    Quantity: it.quantity,
+                    MinStock: it.minStock,
+                    CostPrice: it.costPrice,
+                    SalePrice: it.salePrice,
+                    Currency: it.currency,
+                  }))
+                )
+              }
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E]/45 px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]"
+            >
+              <Download className="h-4 w-4" />
+              {t(lang, 'exportItemsExcel')}
+            </button>
+
+            <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E]/45 px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]">
+              <Upload className="h-4 w-4" />
+              {t(lang, 'importPartiesExcel')}
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    const parties = await importPartiesFromExcel(f);
+                    if (parties.length > 0) {
+                      onImportParties(parties);
+                      flashSaved(
+                        lang === 'ar'
+                          ? `تم استيراد ${parties.length} حساب بنجاح`
+                          : `Imported ${parties.length} accounts`
+                      );
+                    }
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() =>
+                exportToExcel(
+                  'Accounts',
+                  'MizanSoft_Accounts',
+                  state.parties.map((p) => ({
+                    Name: p.name,
+                    Phone: p.phone,
+                    Category: p.category,
+                    YER: p.balances.YER,
+                    SAR: p.balances.SAR,
+                    USD: p.balances.USD,
+                    OMR: p.balances.OMR || 0,
+                    AED: p.balances.AED || 0,
+                  }))
+                )
+              }
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E]/45 px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]"
+            >
+              <Download className="h-4 w-4" />
+              {t(lang, 'exportPartiesExcel')}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
+          <h3 className="flex items-center gap-2 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            <HardDrive className="h-5 w-5 text-[#C88A2E]" />
+            {t(lang, 'backupRestoreCenter')}
+          </h3>
+          <label className="flex items-center gap-2.5 text-xs font-semibold cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.autoBackupPromptOnOpenClose}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  autoBackupPromptOnOpenClose: e.target.checked,
+                })
+              }
+              className="h-4 w-4 accent-[#5C1120]"
+            />
+            {t(lang, 'autoBackupPromptToggle')}
+          </label>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onOpenBackupCenter}
+              className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+            >
+              <HardDrive className="h-4 w-4" />
+              {t(lang, 'backupRestoreCenter')}
+            </button>
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className="flex items-center gap-1.5 rounded-xl border border-[#C88A2E]/45 px-3.5 py-2 text-xs font-bold"
+            >
+              <Download className="h-4 w-4" />
+              {t(lang, 'downloadBackup')}
+            </button>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#C88A2E]/45 px-3.5 py-2 text-xs font-bold">
+              <Upload className="h-4 w-4" />
+              {lang === 'ar' ? 'استعادة JSON' : 'Restore JSON'}
+              <input
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onImportBackup(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Preview */}
+      <PrintableDocumentLayout
+        identity={identity}
+        lang={lang}
+        title={lang === 'ar' ? 'نموذج معاينة فاتورة مبيعات' : 'Sample Sales Invoice Preview'}
+        docNumber="INV-0001"
+        docDate={new Date().toISOString().slice(0, 10)}
+      >
+        <div className="rounded-lg border border-[#C88A2E]/25 p-3 text-xs text-neutral-600">
+          {lang === 'ar'
+            ? 'تظهر هنا بنود الفاتورة أو السند أو التقرير المالي بالهوية المخصصة أعلاه.'
+            : 'Invoice items, voucher details, and financial reports render cleanly between the header and footer.'}
+        </div>
+      </PrintableDocumentLayout>
+
+      {/* User Permissions, Staff Creation, Fiscal Year Reset & Safe Exit */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
+          <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            {t(lang, 'userSettingsTitle')}
+          </h3>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold">{t(lang, 'userNameLabel')}</label>
+              <input
+                type="text"
+                value={settings.userName}
+                onChange={(e) => onUpdateSettings({ ...settings, userName: e.target.value })}
+                className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold">{t(lang, 'userRoleLabel')}</label>
+              <select
+                value={settings.userRole}
+                onChange={(e) =>
+                  onUpdateSettings({ ...settings, userRole: e.target.value as UserRole })
+                }
+                className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+              >
+                <option value="Admin">{t(lang, 'adminRole')}</option>
+                <option value="Staff">{t(lang, 'staffRole')}</option>
+              </select>
+            </div>
+          </div>
+
+          {settings.userRole === 'Admin' && (
+            <form
+              onSubmit={handleCreateStaff}
+              className="space-y-2 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                <UserPlus className="h-4 w-4" />
+                {lang === 'ar' ? 'إضافة حساب موظف (Staff)' : 'Add Staff Account'}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={newStaffUser}
+                  onChange={(e) => setNewStaffUser(e.target.value)}
+                  placeholder={t(lang, 'usernameLabel')}
+                  className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                />
+                <input
+                  type="password"
+                  value={newStaffPass}
+                  onChange={(e) => setNewStaffPass(e.target.value)}
+                  placeholder={t(lang, 'passwordLabel')}
+                  className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-lg bg-[#5C1120] px-3 py-1.5 text-xs font-bold text-[#F7E3B5]"
+              >
+                {t(lang, 'add')}
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
+          <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            {t(lang, 'fiscalYearTitle')}
+          </h3>
+          <p className="text-xs text-neutral-600 dark:text-neutral-300">
+            {t(lang, 'fiscalYearDesc')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowResetModal(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-red-700 px-4 py-2 text-xs font-bold text-white hover:bg-red-800"
+            >
+              <RotateCcw className="h-4 w-4" />
+              {t(lang, 'resetDataBtn')}
+            </button>
+            <button
+              type="button"
+              onClick={onLoadDemo}
+              className="flex items-center gap-1.5 rounded-xl border border-[#C88A2E] bg-[#F7E3B5]/40 px-4 py-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
+            >
+              <Sparkles className="h-4 w-4" />
+              {t(lang, 'loadDemoBtn')}
+            </button>
+          </div>
+          <div className="border-t border-[#C88A2E]/20 pt-3">
+            <button
+              type="button"
+              onClick={onSafeExit}
+              className="w-full rounded-xl bg-[#5C1120] py-2.5 text-sm font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+            >
+              {t(lang, 'safeExit')}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (resetPassInput !== settings.adminPassword) {
+                setResetError(t(lang, 'wrongPassword'));
+                return;
+              }
+              setResetError('');
+              setResetPassInput('');
+              setShowResetModal(false);
+              onFiscalReset();
+            }}
+            className="w-full max-w-sm rounded-2xl border border-[#C88A2E]/45 bg-white p-6 shadow-xl dark:bg-[#1D1014]"
+          >
+            <div className="flex items-center gap-2 text-red-700">
+              <ShieldAlert className="h-5 w-5" />
+              <h4 className="font-bold">{t(lang, 'fiscalYearTitle')}</h4>
+            </div>
+            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">
+              {t(lang, 'enterAdminPassPrompt')}
+            </p>
+            <input
+              type="password"
+              required
+              autoFocus
+              value={resetPassInput}
+              onChange={(e) => setResetPassInput(e.target.value)}
+              className="mt-3 w-full rounded-lg border border-[#C88A2E]/40 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+            />
+            {resetError && <p className="mt-1.5 text-xs font-semibold text-red-600">{resetError}</p>}
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="rounded-lg border px-4 py-2 text-xs font-semibold"
+              >
+                {t(lang, 'cancel')}
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold text-white"
+              >
+                {t(lang, 'resetDataBtn')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

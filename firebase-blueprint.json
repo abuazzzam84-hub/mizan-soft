@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "DeviceTelemetry": {
+      "title": "DeviceTelemetry",
+      "description": "Device installation, platform, online presence, and license status for Mizan Soft analytics.",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["Android", "Windows", "iOS", "Smart TV", "Web"]
+        },
+        "licenseStatus": {
+          "type": "string",
+          "enum": ["free", "trial", "paid"]
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "firstSeenAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["deviceId", "platform", "licenseStatus", "isOnline", "firstSeenAt", "lastSeenAt"]
+    },
+    "AppLicenseConfig": {
+      "title": "AppLicenseConfig",
+      "description": "Global developer switch controlling paid activation mode.",
+      "type": "object",
+      "properties": {
+        "paidModeEnabled": {
+          "type": "boolean"
+        },
+        "developerWhatsapp": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["paidModeEnabled"]
+    },
+    "UserCloudBackup": {
+      "title": "UserCloudBackup",
+      "description": "Per-user cloud accounting state snapshot metadata.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "accountId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "payload": {
+          "type": "string",
+          "maxLength": 800000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerUid", "accountId", "payload"]
+    }
+  },
+  "firestore": {
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/DeviceTelemetry" },
+      "description": "Tracks installed device presence, platform, and license status."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppLicenseConfig" },
+      "description": "Global developer license configuration."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/UserCloudBackup" },
+      "description": "Isolated per-user cloud backup document."
+    }
+  }
+}

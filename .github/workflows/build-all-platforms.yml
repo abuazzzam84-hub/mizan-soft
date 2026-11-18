@@ -1,0 +1,83 @@
+name: Mizan Soft Multi-Platform Build (Web PWA + Android APK/AAB + Windows EXE)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-web-pwa:
+    name: Build Web & iOS/Smart-TV PWA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Upload Web PWA Dist Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-soft-web-pwa-dist
+          path: dist/
+
+  build-android-universal:
+    name: Build Android APK & AAB (Play Store, Samsung, Huawei AppGallery, Xiaomi)
+    needs: build-web-pwa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run build
+      - name: Initialize Capacitor Android Platform
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+      - name: Build Universal Release APK & App Bundle (No Mandatory GMS)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease
+      - name: Upload Android APK & AAB Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-soft-android-apk-aab
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+
+  build-windows-exe:
+    name: Build Windows Desktop Installer (.exe)
+    needs: build-web-pwa
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Package Windows NSIS & Portable EXE via Electron Builder
+        run: |
+          npm install --no-save electron electron-builder
+          npx electron-builder --win nsis portable --config.appId=com.mizansoft.accounting --config.productName="Mizan Soft" --config.directories.output=release-win --config.extraMetadata.main=electron/main.cjs --config.files="dist/**/*" --config.files="electron/**/*"
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-soft-windows-exe
+          path: release-win/*.exe

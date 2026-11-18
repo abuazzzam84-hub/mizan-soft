@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'abuazzzam84@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasAll(['deviceId', 'platform', 'licenseStatus', 'isOnline', 'firstSeenAt', 'lastSeenAt'])
+        && data.keys().hasOnly(['deviceId', 'platform', 'licenseStatus', 'isOnline', 'firstSeenAt', 'lastSeenAt', 'updatedAt'])
+        && data.deviceId is string && data.deviceId.size() >= 4 && data.deviceId.size() <= 128 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.platform in ['Android', 'Windows', 'iOS', 'Smart TV', 'Web']
+        && data.licenseStatus in ['free', 'trial', 'paid']
+        && data.isOnline is bool
+        && data.firstSeenAt is string && data.firstSeenAt.size() <= 64
+        && data.lastSeenAt is string && data.lastSeenAt.size() <= 64;
+    }
+
+    function isValidConfig(data) {
+      return data.keys().hasAll(['paidModeEnabled'])
+        && data.keys().hasOnly(['paidModeEnabled', 'developerWhatsapp', 'updatedAt'])
+        && data.paidModeEnabled is bool
+        && (!('developerWhatsapp' in data) || (data.developerWhatsapp is string && data.developerWhatsapp.size() <= 32));
+    }
+
+    function isValidBackup(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'accountId', 'payload'])
+        && data.keys().hasOnly(['ownerUid', 'accountId', 'payload', 'updatedAt'])
+        && data.ownerUid == userId
+        && data.accountId is string && data.accountId.size() <= 128
+        && data.payload is string && data.payload.size() <= 800000;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global License Config: readable for license enforcement check, writable only by developer admin
+    match /app_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isValidId(configId) && isAdmin() && isValidConfig(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // Device telemetry & presence: device can report its own heartbeat safely; only Admin can list/read all devices
+    match /devices/{deviceId} {
+      allow get: if isValidId(deviceId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(deviceId)
+        && isValidDevice(incoming())
+        && incoming().deviceId == deviceId;
+      allow delete: if isValidId(deviceId) && isAdmin();
+    }
+
+    // Isolated per-user cloud backup storage
+    match /users/{userId}/backups/{backupId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+      allow create, update: if isValidId(backupId)
+        && isSignedIn()
+        && request.auth.uid == userId
+        && isValidBackup(incoming(), userId);
+      allow delete: if isValidId(backupId) && isSignedIn() && request.auth.uid == userId;
+    }
+  }
+}

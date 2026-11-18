@@ -1,0 +1,21 @@
+{
+  "appId": "com.mizansoft.accounting",
+  "appName": "Mizan Soft",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#5C1120",
+      "showSpinner": false
+    }
+  }
+}

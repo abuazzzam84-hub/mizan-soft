@@ -1,0 +1,1183 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Banknote,
+  BellRing,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  FileBarChart2,
+  HardDrive,
+  Home,
+  Info,
+  Landmark,
+  Languages,
+  LogOut,
+  Menu,
+  Moon,
+  Package,
+  Settings,
+  ShoppingBag,
+  Sun,
+  UserCheck,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
+import {
+  AccountingSubTab,
+  AppSettings,
+  AuthSession,
+  BusinessIdentity,
+  CurrencyCode,
+  DebtReminderSchedule,
+  GlobalLicenseState,
+  InventoryItem,
+  InventorySubTab,
+  Invoice,
+  Language,
+  LicenseStatus,
+  LicenseTier,
+  MainTab,
+  MaintenanceStatus,
+  MaintenanceTicket,
+  MizanDatabaseState,
+  Party,
+  PartyCategory,
+  Remittance,
+  StocktakeRecord,
+  VaultChannel,
+  Voucher,
+} from './types/accounting';
+import { t } from './i18n/translations';
+import {
+  ALL_CURRENCIES,
+  clearSession,
+  createCleanInitialState,
+  createDemoPreviewData,
+  loadDatabaseState,
+  loadGlobalLicenseState,
+  loadSavedSession,
+  recalculateAllBalances,
+  saveDatabaseState,
+  saveGlobalLicenseState,
+  saveSession,
+  verifyActivationKeyForDevice,
+} from './db/storage';
+import {
+  detectCurrentPlatform,
+  fetchRemotePaidModeConfig,
+  getOrCreateLocalDeviceId,
+  googleSignOut,
+  reportDevicePresence,
+  saveLocalDeviceTelemetry,
+} from './firebase/client';
+import { PWAInstallButton } from './components/QuickModals';
+import { LoginScreen } from './components/LoginScreen';
+import { BackupAndRestoreModal } from './components/BackupAndRestoreModal';
+import {
+  AboutAndDeveloperModal,
+  LicenseActivationGateModal,
+} from './components/DeveloperPanelModal';
+import { HomeDashboard } from './components/HomeDashboard';
+import { MaintenanceModule } from './components/MaintenanceModule';
+import { SalesModule } from './components/SalesModule';
+import { InventoryAndStocktakeModule } from './components/InventoryAndStocktakeModule';
+import {
+  RemittancesModule,
+  VouchersModule,
+} from './components/VouchersAndRemittancesModule';
+import { ReportsCenterModule } from './components/ReportsCenterModule';
+import { PartiesManager, VaultsManager } from './components/VaultsAndPartiesModule';
+import { BusinessIdentitySettings } from './components/BusinessIdentitySettings';
+
+function applyInvoiceInventoryEffect(
+  inventory: InventoryItem[],
+  invoice: Invoice,
+  multiplier: 1 | -1
+): InventoryItem[] {
+  if (invoice.kind === 'quotation' || invoice.kind === 'order') return inventory;
+  return inventory.map((item) => {
+    if (item.kind !== 'stock') return item;
+    const matchingLines = invoice.lines.filter((l) => l.itemId === item.id);
+    if (matchingLines.length === 0) return item;
+    const qtySum = matchingLines.reduce((s, l) => s + l.quantity, 0);
+    let delta = 0;
+    if (invoice.kind === 'sale' || invoice.kind === 'purchase_return') delta = -qtySum;
+    if (invoice.kind === 'purchase' || invoice.kind === 'sale_return') delta = qtySum;
+    return {
+      ...item,
+      quantity: item.quantity + delta * multiplier,
+      updatedAt: invoice.date,
+    };
+  });
+}
+
+function getLicenseStatus(
+  licenseState: GlobalLicenseState,
+  deviceId: string
+): { status: LicenseStatus; isValidForPaidMode: boolean } {
+  if (licenseState.activeLicenseKey) {
+    const check = verifyActivationKeyForDevice(deviceId, licenseState.activeLicenseKey);
+    const notExpired =
+      !licenseState.licenseExpiresAt ||
+      new Date(licenseState.licenseExpiresAt).getTime() > Date.now();
+    if (check.valid && notExpired) {
+      return {
+        status: check.tier === 'trial' ? 'trial' : 'paid',
+        isValidForPaidMode: true,
+      };
+    }
+  }
+  return { status: 'free', isValidForPaidMode: false };
+}
+
+export default function App() {
+  const [preLoginLang, setPreLoginLang] = useState<Language>(() => {
+    try {
+      const saved = localStorage.getItem('mizan_soft_pre_lang');
+      return saved === 'en' ? 'en' : 'ar';
+    } catch {
+      return 'ar';
+    }
+  });
+
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadSavedSession());
+  const [state, setState] = useState<MizanDatabaseState | null>(null);
+  const [mainTab, setMainTab] = useState<MainTab>('home');
+  const [inventorySub, setInventorySub] = useState<InventorySubTab>('items');
+  const [accountingSub, setAccountingSub] = useState<AccountingSubTab>('vouchers');
+  const [partyCategoryFilter, setPartyCategoryFilter] = useState<PartyCategory | 'all'>('all');
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [safeExited, setSafeExited] = useState(false);
+
+  // Backup & Restore Modal state
+  const [backupModalMode, setBackupModalMode] = useState<'exit' | 'restore' | null>(null);
+  const [startupPromptShown, setStartupPromptShown] = useState(false);
+
+  // About & Developer Secret Control Panel + License state
+  const [showAboutModal, setShowAboutModal] = useState(false);
+  const [deviceId] = useState<string>(() => getOrCreateLocalDeviceId());
+  const [licenseState, setLicenseState] = useState<GlobalLicenseState>(() =>
+    loadGlobalLicenseState()
+  );
+
+  // Weekly Debt Reminder due alert banner
+  const [dueReminderBanner, setDueReminderBanner] = useState(false);
+
+  // Hydrate account-isolated database whenever authSession changes
+  useEffect(() => {
+    if (!authSession) {
+      setState(null);
+      return;
+    }
+    let active = true;
+    loadDatabaseState(authSession.accountId).then((loaded) => {
+      if (!active) return;
+      const synced: MizanDatabaseState = {
+        ...loaded,
+        settings: {
+          ...loaded.settings,
+          userName: authSession.displayName || loaded.settings.userName,
+          userRole: authSession.role,
+          language: loaded.settings.language || preLoginLang,
+        },
+      };
+      setState(synced);
+
+      // Show Startup Restore/Backup prompt once if enabled in Settings
+      if (synced.settings.autoBackupPromptOnOpenClose && !startupPromptShown) {
+        setStartupPromptShown(true);
+        setBackupModalMode('restore');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [authSession?.accountId]);
+
+  // Online / Offline connectivity listener
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Silent Background Telemetry & Remote License Config Sync (non-blocking)
+  useEffect(() => {
+    const platform = detectCurrentPlatform();
+    const { status } = getLicenseStatus(licenseState, deviceId);
+    const now = new Date().toISOString();
+    saveLocalDeviceTelemetry(deviceId, platform, status, isOnline);
+
+    void reportDevicePresence({
+      deviceId,
+      platform,
+      licenseStatus: status,
+      isOnline,
+      firstSeenAt: now,
+      lastSeenAt: now,
+    });
+
+    if (isOnline) {
+      fetchRemotePaidModeConfig().then((remote) => {
+        if (!remote) return;
+        setLicenseState((prev) => {
+          const next: GlobalLicenseState = {
+            ...prev,
+            paidModeEnabled: remote.paidModeEnabled,
+            developerWhatsapp: remote.developerWhatsapp || prev.developerWhatsapp,
+          };
+          saveGlobalLicenseState(next);
+          return next;
+        });
+      });
+    }
+  }, [isOnline, deviceId, licenseState.activeLicenseKey, licenseState.paidModeEnabled]);
+
+  // Sync HTML dir/lang & dark mode class
+  useEffect(() => {
+    const activeLang = state?.settings.language || preLoginLang;
+    document.documentElement.lang = activeLang;
+    document.documentElement.dir = activeLang === 'ar' ? 'rtl' : 'ltr';
+    if (state?.settings.theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [state?.settings.language, state?.settings.theme, preLoginLang]);
+
+  // Check Weekly Debt Reminder Schedule
+  useEffect(() => {
+    if (!state) return;
+    const sched = state.settings.debtSchedule;
+    if (!sched?.enabled) {
+      setDueReminderBanner(false);
+      return;
+    }
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
+    const hasDebtors = state.parties.some((p) =>
+      ALL_CURRENCIES.some((c) => (p.balances[c] || 0) > 0)
+    );
+    if (
+      hasDebtors &&
+      now.getDay() === sched.dayOfWeek &&
+      currentHHMM >= sched.timeHHMM &&
+      sched.lastTriggeredDate !== todayStr
+    ) {
+      setDueReminderBanner(true);
+    }
+  }, [state?.settings.debtSchedule, state?.parties.length]);
+
+  const commitState = (updater: (prev: MizanDatabaseState) => MizanDatabaseState) => {
+    setState((prev) => {
+      if (!prev) return prev;
+      const updated = recalculateAllBalances(updater(prev));
+      void saveDatabaseState(updated);
+      return updated;
+    });
+  };
+
+  const handleUpdateLicenseState = (next: GlobalLicenseState) => {
+    setLicenseState(next);
+    saveGlobalLicenseState(next);
+  };
+
+  // Show Login Screen if no session is active
+  if (!authSession) {
+    return (
+      <LoginScreen
+        lang={preLoginLang}
+        onToggleLang={() => {
+          const next = preLoginLang === 'ar' ? 'en' : 'ar';
+          setPreLoginLang(next);
+          localStorage.setItem('mizan_soft_pre_lang', next);
+        }}
+        onAuthenticated={(session) => {
+          saveSession(session);
+          setAuthSession(session);
+          setSafeExited(false);
+        }}
+      />
+    );
+  }
+
+  if (!state) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FCFAF7] text-[#5C1120] dark:bg-[#140B0E] dark:text-[#F7E3B5]">
+        <div className="text-sm font-bold">Mizan Soft — ميزان سوفت...</div>
+      </div>
+    );
+  }
+
+  const lang: Language = state.settings.language;
+  const displayBrandName =
+    state.businessIdentity.businessName.trim() ||
+    (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft');
+
+  const licenseCheck = getLicenseStatus(licenseState, deviceId);
+  const requiresLicenseActivation =
+    licenseState.paidModeEnabled && !licenseCheck.isValidForPaidMode;
+
+  const handleToggleLanguage = () => {
+    const nextLang: Language = lang === 'ar' ? 'en' : 'ar';
+    setPreLoginLang(nextLang);
+    localStorage.setItem('mizan_soft_pre_lang', nextLang);
+    commitState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        language: nextLang,
+      },
+    }));
+  };
+
+  const handleToggleTheme = () => {
+    commitState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        theme: prev.settings.theme === 'light' ? 'dark' : 'light',
+      },
+    }));
+  };
+
+  const handleSwitchAccount = async () => {
+    await saveDatabaseState(recalculateAllBalances(state));
+    if (authSession.method === 'google') {
+      await googleSignOut();
+    }
+    clearSession();
+    setStartupPromptShown(false);
+    setAuthSession(null);
+  };
+
+  // Explicit 0-safe Main Vault Opening Balance update
+  const handleEditOpeningBalance = (currency: CurrencyCode, newAmount: number) => {
+    commitState((prev) => ({
+      ...prev,
+      openingMainVaults: {
+        ...prev.openingMainVaults,
+        [currency]: newAmount,
+      },
+    }));
+  };
+
+  const handleUpdateVaultOpening = (vaultId: string, currency: CurrencyCode, val: number) => {
+    if (vaultId === 'vault-main') {
+      handleEditOpeningBalance(currency, val);
+      return;
+    }
+    commitState((prev) => ({
+      ...prev,
+      vaults: prev.vaults.map((v) =>
+        v.id === vaultId
+          ? {
+              ...v,
+              openingBalances: { ...v.openingBalances, [currency]: val },
+            }
+          : v
+      ),
+    }));
+  };
+
+  const handleSaveInvoice = (invoice: Invoice) => {
+    commitState((prev) => ({
+      ...prev,
+      inventory: applyInvoiceInventoryEffect(prev.inventory, invoice, 1),
+      invoices: [invoice, ...prev.invoices],
+    }));
+  };
+
+  const handleUpdateInvoice = (updatedInv: Invoice) => {
+    commitState((prev) => {
+      const oldInv = prev.invoices.find((i) => i.id === updatedInv.id);
+      let nextInv = prev.inventory;
+      if (oldInv) {
+        nextInv = applyInvoiceInventoryEffect(nextInv, oldInv, -1);
+      }
+      nextInv = applyInvoiceInventoryEffect(nextInv, updatedInv, 1);
+      return {
+        ...prev,
+        inventory: nextInv,
+        invoices: prev.invoices.map((i) => (i.id === updatedInv.id ? updatedInv : i)),
+      };
+    });
+  };
+
+  const handleDeleteInvoice = (id: string) => {
+    commitState((prev) => {
+      const oldInv = prev.invoices.find((i) => i.id === id);
+      const nextInv = oldInv
+        ? applyInvoiceInventoryEffect(prev.inventory, oldInv, -1)
+        : prev.inventory;
+      return {
+        ...prev,
+        inventory: nextInv,
+        invoices: prev.invoices.filter((i) => i.id !== id),
+      };
+    });
+  };
+
+  const handleApproveStocktake = (record: StocktakeRecord) => {
+    commitState((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((it) => {
+        const line = record.lines.find((l) => l.itemId === it.id);
+        if (!line) return it;
+        return {
+          ...it,
+          quantity: line.actualQty,
+          updatedAt: record.date,
+        };
+      }),
+      stocktakes: [record, ...prev.stocktakes],
+    }));
+  };
+
+  const executeFinalExit = async () => {
+    const flushed = await saveDatabaseState(recalculateAllBalances(state));
+    setState(flushed);
+    setBackupModalMode(null);
+    setSafeExited(true);
+    try {
+      window.close();
+    } catch {
+      // Browser window close may be ignored inside iframe/tab; Safe Exit confirmation screen handles it cleanly.
+    }
+  };
+
+  const handleSafeExitRequest = async () => {
+    const flushed = await saveDatabaseState(recalculateAllBalances(state));
+    setState(flushed);
+    if (flushed.settings.autoBackupPromptOnOpenClose) {
+      setBackupModalMode('exit');
+    } else {
+      await executeFinalExit();
+    }
+  };
+
+  const handleExportBackup = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MizanSoft_Backup_${state.accountId}_${new Date()
+      .toISOString()
+      .slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as MizanDatabaseState;
+        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.vaults)) {
+          const restored = recalculateAllBalances({
+            ...parsed,
+            accountId: state.accountId,
+          });
+          setState(restored);
+          void saveDatabaseState(restored);
+        }
+      } catch {
+        // Ignore invalid JSON
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  if (safeExited) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FCFAF7] p-6 dark:bg-[#140B0E]">
+        <div className="w-full max-w-md rounded-2xl border border-[#C88A2E]/50 bg-white p-8 text-center shadow-lg dark:bg-[#1D1014]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-white">
+            <CheckCircle2 className="h-8 w-8" />
+          </div>
+          <h1 className="mt-4 text-lg font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            {t(lang, 'safeExitSuccessTitle')}
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+            {t(lang, 'safeExitSuccessDesc')}
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => setSafeExited(false)}
+              className="w-full rounded-xl bg-[#5C1120] py-2.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+            >
+              {t(lang, 'reopenApp')}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E]/50 py-2.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
+            >
+              <Download className="h-4 w-4" />
+              {t(lang, 'downloadBackup')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const mainTabs: { id: MainTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'home', label: t(lang, 'tabHome'), icon: <Home className="h-4 w-4" /> },
+    { id: 'maintenance', label: t(lang, 'tabMaintenance'), icon: <Wrench className="h-4 w-4" /> },
+    { id: 'sales', label: t(lang, 'tabSales'), icon: <ShoppingBag className="h-4 w-4" /> },
+    { id: 'inventory', label: t(lang, 'tabInventory'), icon: <Package className="h-4 w-4" /> },
+    { id: 'accounting', label: t(lang, 'tabAccounting'), icon: <BookOpen className="h-4 w-4" /> },
+  ];
+
+  const accountingSubTabs: { id: AccountingSubTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'vaults', label: t(lang, 'subVaults'), icon: <Landmark className="h-4 w-4" /> },
+    { id: 'vouchers', label: t(lang, 'subVouchers'), icon: <BookOpen className="h-4 w-4" /> },
+    { id: 'remittances', label: t(lang, 'subRemittances'), icon: <Banknote className="h-4 w-4" /> },
+    { id: 'reports', label: t(lang, 'subReports'), icon: <FileBarChart2 className="h-4 w-4" /> },
+    { id: 'parties', label: t(lang, 'subParties'), icon: <Users className="h-4 w-4" /> },
+    { id: 'settings', label: t(lang, 'subSettings'), icon: <Settings className="h-4 w-4" /> },
+  ];
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#FCFAF7] text-[#1E1416] dark:bg-[#140B0E] dark:text-[#F8F3EC]">
+      {/* Top Bar */}
+      <header className="no-print sticky top-0 z-30 border-b border-[#C88A2E]/35 bg-[#5C1120] text-white">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-2.5">
+          {/* Left/Start: Mobile menu trigger + Brand */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Menu"
+              className="rounded-lg p-1.5 text-[#F7E3B5] hover:bg-white/10 lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMainTab('home')}
+              className="flex items-center gap-2.5 text-start min-w-0"
+            >
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#F7E3B5] to-[#C88A2E] text-xs font-extrabold text-[#4A0C18] shrink-0">
+                M
+              </div>
+              <span className="truncate text-base font-bold text-[#F7E3B5] whitespace-nowrap">
+                {displayBrandName}
+              </span>
+            </button>
+          </div>
+
+          {/* Center: 5 Main Tabs (Desktop & Smart TV) */}
+          <nav className="hidden lg:flex items-center gap-1">
+            {mainTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMainTab(tab.id)}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  mainTab === tab.id
+                    ? 'bg-[#E5A93C] text-[#4A0C18]'
+                    : 'text-[#F7E3B5]/90 hover:bg-white/10'
+                }`}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Right/End: Instant AR/EN toggle + Theme + About + Backup + Safe Exit */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleLanguage}
+              className="flex items-center gap-1.5 rounded-lg border border-[#E5A93C]/50 bg-[#7A1629] px-3 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#8E1B31] whitespace-nowrap shrink-0"
+            >
+              <Languages className="h-3.5 w-3.5" />
+              {lang === 'ar' ? 'EN' : 'AR'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label="Theme"
+              className="rounded-lg border border-[#E5A93C]/40 bg-[#7A1629] p-1.5 text-[#F7E3B5] hover:bg-[#8E1B31]"
+            >
+              {state.settings.theme === 'dark' ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowAboutModal(true)}
+              title={t(lang, 'aboutAppBtn')}
+              className="rounded-lg border border-[#E5A93C]/40 bg-[#7A1629] p-1.5 text-[#F7E3B5] hover:bg-[#8E1B31]"
+            >
+              <Info className="h-4 w-4" />
+            </button>
+
+            <div className="hidden sm:block">
+              <PWAInstallButton lang={lang} />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleSafeExitRequest()}
+              className="flex items-center gap-1.5 rounded-lg bg-[#E5A93C] px-3 py-1.5 text-xs font-extrabold text-[#4A0C18] hover:bg-[#F7E3B5] whitespace-nowrap shrink-0"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t(lang, 'safeExit')}</span>
+              <span className="md:hidden">{t(lang, 'safeExitShort')}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Scheduled Debt Reminder Banner */}
+      {dueReminderBanner && (
+        <div className="no-print border-b border-[#C88A2E]/40 bg-[#F7E3B5]/50 px-4 py-2.5 text-xs dark:bg-[#2B171D]">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              <BellRing className="h-4 w-4 text-[#C88A2E]" />
+              {lang === 'ar'
+                ? 'حان موعد التذكير الأسبوعي للمديونيات — يمكنك إرسال تنبيهات واتساب / SMS للعملاء الآن.'
+                : 'Weekly debt reminder schedule is due — send WhatsApp / SMS reminders to debtors now.'}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const today = new Date().toISOString().slice(0, 10);
+                  commitState((prev) => ({
+                    ...prev,
+                    settings: {
+                      ...prev.settings,
+                      debtSchedule: { ...prev.settings.debtSchedule, lastTriggeredDate: today },
+                    },
+                  }));
+                  setDueReminderBanner(false);
+                  setMainTab('accounting');
+                  setAccountingSub('parties');
+                }}
+                className="rounded-lg bg-[#5C1120] px-3 py-1 font-bold text-[#F7E3B5]"
+              >
+                {t(lang, 'sendRemindersQueueNow')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const today = new Date().toISOString().slice(0, 10);
+                  commitState((prev) => ({
+                    ...prev,
+                    settings: {
+                      ...prev.settings,
+                      debtSchedule: { ...prev.settings.debtSchedule, lastTriggeredDate: today },
+                    },
+                  }));
+                  setDueReminderBanner(false);
+                }}
+                className="p-1 text-neutral-600 dark:text-neutral-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area with Desktop Sidebar */}
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-6 px-4 py-5 pb-24 lg:pb-8">
+        {/* Desktop Persistent Sidebar */}
+        <aside className="no-print hidden lg:flex w-60 shrink-0 flex-col justify-between rounded-2xl border border-[#C88A2E]/35 bg-white p-4 dark:bg-[#1D1014]">
+          <div className="space-y-1">
+            <div className="mb-2 px-2 text-[11px] font-bold text-[#C88A2E]">
+              {t(lang, 'tabAccounting')}
+            </div>
+            {accountingSubTabs.map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => {
+                  setMainTab('accounting');
+                  setAccountingSub(sub.id);
+                }}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors ${
+                  mainTab === 'accounting' && accountingSub === sub.id
+                    ? 'bg-[#5C1120] text-[#F7E3B5]'
+                    : 'text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-300'
+                }`}
+              >
+                {sub.icon}
+                <span className="truncate">{sub.label}</span>
+              </button>
+            ))}
+
+            <div className="pt-2 border-t border-[#C88A2E]/15 mt-2 space-y-1">
+              <button
+                type="button"
+                onClick={() => setBackupModalMode('restore')}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-300"
+              >
+                <HardDrive className="h-4 w-4 text-[#C88A2E]" />
+                <span className="truncate">{t(lang, 'backupRestoreCenter')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAboutModal(true)}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-300"
+              >
+                <Info className="h-4 w-4 text-[#C88A2E]" />
+                <span className="truncate">{t(lang, 'aboutAppBtn')}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-[#C88A2E]/20 pt-3">
+            <button
+              type="button"
+              onClick={() => void handleSwitchAccount()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E]/40 px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]"
+            >
+              <UserCheck className="h-4 w-4" />
+              {t(lang, 'switchAccountBtn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSafeExitRequest()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#5C1120]/30 bg-[#5C1120]/5 px-3 py-2.5 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120] hover:text-[#F7E3B5] transition-colors dark:border-[#E5A93C]/30 dark:text-[#F7E3B5]"
+            >
+              <LogOut className="h-4 w-4" />
+              {t(lang, 'safeExit')}
+            </button>
+          </div>
+        </aside>
+
+        {/* Active Viewport */}
+        <main className="min-w-0 flex-1">
+          {mainTab === 'home' && (
+            <HomeDashboard
+              state={state}
+              lang={lang}
+              isOnline={isOnline}
+              onEditOpeningBalance={handleEditOpeningBalance}
+              onNavigateTab={(tab) => setMainTab(tab)}
+              onOpenAccountingSub={(sub, partyCat) => {
+                setMainTab('accounting');
+                setAccountingSub(sub);
+                if (partyCat) setPartyCategoryFilter(partyCat);
+              }}
+            />
+          )}
+
+          {mainTab === 'maintenance' && (
+            <MaintenanceModule
+              state={state}
+              lang={lang}
+              onAddTicket={(tk: MaintenanceTicket) =>
+                commitState((prev) => ({
+                  ...prev,
+                  maintenanceTickets: [tk, ...prev.maintenanceTickets],
+                }))
+              }
+              onUpdateTicketStatus={(id: string, status: MaintenanceStatus) =>
+                commitState((prev) => ({
+                  ...prev,
+                  maintenanceTickets: prev.maintenanceTickets.map((tk) =>
+                    tk.id === id
+                      ? { ...tk, status, updatedAt: new Date().toISOString().slice(0, 10) }
+                      : tk
+                  ),
+                }))
+              }
+              onDeleteTicket={(id: string) =>
+                commitState((prev) => ({
+                  ...prev,
+                  maintenanceTickets: prev.maintenanceTickets.filter((tk) => tk.id !== id),
+                }))
+              }
+              onAddParty={(p: Party) =>
+                commitState((prev) => ({ ...prev, parties: [p, ...prev.parties] }))
+              }
+              onAddVault={(v: VaultChannel) =>
+                commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
+              }
+            />
+          )}
+
+          {mainTab === 'sales' && (
+            <SalesModule
+              state={state}
+              lang={lang}
+              onSaveInvoice={handleSaveInvoice}
+              onUpdateInvoice={handleUpdateInvoice}
+              onDeleteInvoice={handleDeleteInvoice}
+              onAddParty={(p: Party) =>
+                commitState((prev) => ({ ...prev, parties: [p, ...prev.parties] }))
+              }
+              onAddVault={(v: VaultChannel) =>
+                commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
+              }
+            />
+          )}
+
+          {mainTab === 'inventory' && (
+            <InventoryAndStocktakeModule
+              state={state}
+              lang={lang}
+              subTab={inventorySub}
+              onChangeSubTab={setInventorySub}
+              onSaveItem={(item: InventoryItem) =>
+                commitState((prev) => {
+                  const exists = prev.inventory.some((x) => x.id === item.id);
+                  return {
+                    ...prev,
+                    inventory: exists
+                      ? prev.inventory.map((x) => (x.id === item.id ? item : x))
+                      : [item, ...prev.inventory],
+                  };
+                })
+              }
+              onDeleteItem={(id: string) =>
+                commitState((prev) => ({
+                  ...prev,
+                  inventory: prev.inventory.filter((x) => x.id !== id),
+                }))
+              }
+              onApproveStocktake={handleApproveStocktake}
+            />
+          )}
+
+          {mainTab === 'accounting' && (
+            <div className="space-y-5">
+              {/* Accounting Sub-navigation Bar */}
+              <div className="no-print flex flex-wrap gap-1.5 rounded-2xl border border-[#C88A2E]/35 bg-white p-2 dark:bg-[#1D1014]">
+                {accountingSubTabs.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setAccountingSub(sub.id)}
+                    className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                      accountingSub === sub.id
+                        ? 'bg-[#5C1120] text-[#F7E3B5]'
+                        : 'text-neutral-700 hover:bg-[#F7E3B5]/30 dark:text-neutral-300'
+                    }`}
+                  >
+                    {sub.icon}
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
+              {accountingSub === 'vaults' && (
+                <VaultsManager
+                  state={state}
+                  lang={lang}
+                  onAddVault={(v) =>
+                    commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
+                  }
+                  onUpdateVaultOpening={handleUpdateVaultOpening}
+                  onDeleteVault={(id) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      vaults: prev.vaults.filter((v) => v.id !== id),
+                    }))
+                  }
+                />
+              )}
+
+              {accountingSub === 'vouchers' && (
+                <VouchersModule
+                  state={state}
+                  lang={lang}
+                  onAddVoucher={(vch: Voucher) =>
+                    commitState((prev) => ({ ...prev, vouchers: [vch, ...prev.vouchers] }))
+                  }
+                  onUpdateVoucher={(vch: Voucher) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      vouchers: prev.vouchers.map((x) => (x.id === vch.id ? vch : x)),
+                    }))
+                  }
+                  onDeleteVoucher={(id) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      vouchers: prev.vouchers.filter((v) => v.id !== id),
+                    }))
+                  }
+                  onAddParty={(p: Party) =>
+                    commitState((prev) => ({ ...prev, parties: [p, ...prev.parties] }))
+                  }
+                  onAddVault={(v: VaultChannel) =>
+                    commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
+                  }
+                />
+              )}
+
+              {accountingSub === 'remittances' && (
+                <RemittancesModule
+                  state={state}
+                  lang={lang}
+                  onAddRemittance={(rem: Remittance) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      remittances: [rem, ...prev.remittances],
+                    }))
+                  }
+                  onDeleteRemittance={(id) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      remittances: prev.remittances.filter((r) => r.id !== id),
+                    }))
+                  }
+                  onAddVault={(v: VaultChannel) =>
+                    commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
+                  }
+                />
+              )}
+
+              {accountingSub === 'reports' && (
+                <ReportsCenterModule state={state} lang={lang} />
+              )}
+
+              {accountingSub === 'parties' && (
+                <PartiesManager
+                  state={state}
+                  lang={lang}
+                  selectedCategory={partyCategoryFilter}
+                  onChangeCategory={setPartyCategoryFilter}
+                  onAddParty={(p: Party) =>
+                    commitState((prev) => ({ ...prev, parties: [p, ...prev.parties] }))
+                  }
+                  onDeleteParty={(id) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      parties: prev.parties.filter((p) => p.id !== id),
+                    }))
+                  }
+                  onUpdateDebtSchedule={(sched: DebtReminderSchedule) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, debtSchedule: sched },
+                    }))
+                  }
+                />
+              )}
+
+              {accountingSub === 'settings' && (
+                <BusinessIdentitySettings
+                  lang={lang}
+                  state={state}
+                  identity={state.businessIdentity}
+                  settings={state.settings}
+                  onUpdateIdentity={(nextIdentity: BusinessIdentity) =>
+                    commitState((prev) => ({ ...prev, businessIdentity: nextIdentity }))
+                  }
+                  onUpdateSettings={(nextSettings: AppSettings) =>
+                    commitState((prev) => ({ ...prev, settings: nextSettings }))
+                  }
+                  onImportItems={(importedItems: InventoryItem[]) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      inventory: [...importedItems, ...prev.inventory],
+                    }))
+                  }
+                  onImportParties={(importedParties: Party[]) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      parties: [...importedParties, ...prev.parties],
+                    }))
+                  }
+                  onOpenBackupCenter={() => setBackupModalMode('restore')}
+                  onFiscalReset={() => {
+                    const clean = createCleanInitialState(state.accountId);
+                    clean.settings = { ...state.settings };
+                    clean.businessIdentity = { ...state.businessIdentity };
+                    const finalClean = recalculateAllBalances(clean);
+                    setState(finalClean);
+                    void saveDatabaseState(finalClean);
+                  }}
+                  onLoadDemo={() => {
+                    const demo = createDemoPreviewData(state);
+                    setState(demo);
+                    void saveDatabaseState(demo);
+                  }}
+                  onExportBackup={handleExportBackup}
+                  onImportBackup={handleImportBackup}
+                  onSafeExit={() => void handleSafeExitRequest()}
+                />
+              )}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom 5-Tab Navigation Bar */}
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#C88A2E]/35 bg-white/95 backdrop-blur-xs lg:hidden dark:bg-[#1D1014]/95">
+        {mainTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMainTab(tab.id)}
+            className={`flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold ${
+              mainTab === tab.id
+                ? 'text-[#5C1120] dark:text-[#E5A93C]'
+                : 'text-neutral-500 dark:text-neutral-400'
+            }`}
+          >
+            {tab.icon}
+            <span className="truncate max-w-full px-1">{tab.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      {/* Mobile Drawer Menu */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex bg-black/60 lg:hidden">
+          <div className="flex h-full w-72 flex-col justify-between bg-white p-5 dark:bg-[#1D1014]">
+            <div>
+              <div className="flex items-center justify-between border-b border-[#C88A2E]/25 pb-3">
+                <span className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  {displayBrandName}
+                </span>
+                <button type="button" onClick={() => setMobileMenuOpen(false)}>
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="mt-4 space-y-1">
+                {accountingSubTabs.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      setMainTab('accounting');
+                      setAccountingSub(sub.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-200"
+                  >
+                    {sub.icon}
+                    {sub.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setBackupModalMode('restore');
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-200"
+                >
+                  <HardDrive className="h-4 w-4 text-[#C88A2E]" />
+                  {t(lang, 'backupRestoreCenter')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowAboutModal(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-200"
+                >
+                  <Info className="h-4 w-4 text-[#C88A2E]" />
+                  {t(lang, 'aboutAppBtn')}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-[#C88A2E]/25 pt-4">
+              <PWAInstallButton lang={lang} />
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void handleSwitchAccount();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E]/40 py-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
+              >
+                <UserCheck className="h-4 w-4" />
+                {t(lang, 'switchAccountBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void handleSafeExitRequest();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5C1120] py-2.5 text-xs font-bold text-[#F7E3B5]"
+              >
+                <LogOut className="h-4 w-4" />
+                {t(lang, 'safeExit')}
+              </button>
+            </div>
+          </div>
+          <div className="flex-1" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* 4-Destination Backup & Restore Modal */}
+      <BackupAndRestoreModal
+        open={backupModalMode !== null}
+        mode={backupModalMode || 'restore'}
+        lang={lang}
+        state={state}
+        onClose={() => setBackupModalMode(null)}
+        onRestoreState={(parsed) => {
+          const restored = recalculateAllBalances({
+            ...parsed,
+            accountId: state.accountId,
+          });
+          setState(restored);
+          void saveDatabaseState(restored);
+        }}
+        onConfirmFinalExit={() => void executeFinalExit()}
+      />
+
+      {/* About App & Secret Developer Control Panel Modal */}
+      <AboutAndDeveloperModal
+        open={showAboutModal}
+        onClose={() => setShowAboutModal(false)}
+        lang={lang}
+        currentDeviceId={deviceId}
+        licenseState={licenseState}
+        onUpdateLicenseState={handleUpdateLicenseState}
+      />
+
+      {/* Paid Mode Activation Gate (only shown if paidModeEnabled is turned ON without valid key) */}
+      {requiresLicenseActivation && (
+        <LicenseActivationGateModal
+          lang={lang}
+          deviceId={deviceId}
+          developerWhatsapp={licenseState.developerWhatsapp}
+          onActivated={(key: string, tier: LicenseTier, expiresAt: string | null) => {
+            handleUpdateLicenseState({
+              ...licenseState,
+              activeLicenseKey: key,
+              activeLicenseTier: tier,
+              licenseExpiresAt: expiresAt,
+            });
+          }}
+        />
+      )}
+    </div>
+  );
+}
