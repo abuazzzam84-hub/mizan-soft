@@ -840,6 +840,7 @@ export default function App() {
                 setMainTab('inventory');
                 setInventorySub(sub);
               }}
+              onOpenDownloads={() => setShowAboutModal(true)}
             />
           )}
 

@@ -7,6 +7,7 @@ import {
   Banknote,
   Building2,
   ClipboardCheck,
+  Download,
   Edit3,
   FileBarChart2,
   FileText,
@@ -45,6 +46,7 @@ interface HomeDashboardProps {
   onNavigateTab: (tab: MainTab) => void;
   onOpenAccountingSub: (sub: AccountingSubTab, partyCat?: PartyCategory) => void;
   onOpenInventorySub?: (sub: InventorySubTab) => void;
+  onOpenDownloads?: () => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -55,6 +57,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onNavigateTab,
   onOpenAccountingSub,
   onOpenInventorySub,
+  onOpenDownloads,
 }) => {
   const [editingCurrency, setEditingCurrency] = useState<CurrencyCode | null>(null);
   const [inputValue, setInputValue] = useState<string>('0');
@@ -392,21 +395,33 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           ))}
         </div>
 
-        {/* Direct shortcut to Business Identity */}
+        {/* Direct shortcut to Business Identity & Multi-Platform Downloads */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C88A2E]/30 bg-white px-5 py-3.5 dark:bg-[#1D1014]">
           <div className="text-xs text-neutral-600 dark:text-neutral-300">
             {lang === 'ar'
-              ? 'لتخصيص اسم المحل، الشعار، الختم الرسمي، والتوقيع على الفواتير:'
-              : 'Customize your business name, logo, official stamp, and invoice signature:'}
+              ? 'لتخصيص اسم المحل، الشعار، الختم الرسمي، والتوقيع، أو تحميل التطبيق لبقية الأجهزة:'
+              : 'Customize your business name, logo, official stamp, signature, or download for other devices:'}
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenAccountingSub('settings')}
-            className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] whitespace-nowrap shrink-0"
-          >
-            <Settings className="h-4 w-4" />
-            {t(lang, 'identityTitle')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenDownloads && (
+              <button
+                type="button"
+                onClick={onOpenDownloads}
+                className="flex items-center gap-1.5 rounded-xl border border-[#C88A2E] bg-[#F7E3B5]/35 px-4 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/60 whitespace-nowrap shrink-0 dark:text-[#F7E3B5]"
+              >
+                <Download className="h-4 w-4 text-[#C88A2E]" />
+                {t(lang, 'downloadsHubTitle')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenAccountingSub('settings')}
+              className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] whitespace-nowrap shrink-0"
+            >
+              <Settings className="h-4 w-4" />
+              {t(lang, 'identityTitle')}
+            </button>
+          </div>
         </div>
       </section>
 

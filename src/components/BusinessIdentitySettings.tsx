@@ -42,6 +42,7 @@ import {
   renderStampCanvasToDataUrl,
 } from '../utils/formatters';
 import { PrintableDocumentLayout } from './DocumentHeaderFooter';
+import { PlatformDownloadsGrid } from './QuickModals';
 
 interface BusinessIdentitySettingsProps {
   lang: Language;
@@ -1030,6 +1031,15 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Direct Downloads Hub for All Platforms */}
+      <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
+        <h3 className="flex items-center gap-2 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+          <Download className="h-5 w-5 text-[#C88A2E]" />
+          {t(lang, 'downloadsHubTitle')}
+        </h3>
+        <PlatformDownloadsGrid lang={lang} />
       </div>
 
       {showResetModal && (

@@ -5,18 +5,15 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Globe,
   KeyRound,
   Lock,
   MessageCircle,
-  Monitor,
   PlayCircle,
   ShieldCheck,
   Smartphone,
-  Tv,
   X,
 } from 'lucide-react';
-import { usePWAInstall } from './QuickModals';
+import { PlatformDownloadsGrid } from './QuickModals';
 import {
   DeviceTelemetryRecord,
   GlobalLicenseState,
@@ -70,12 +67,6 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
   const [selectedTier, setSelectedTier] = useState<LicenseTier>('yearly');
   const [generatedKey, setGeneratedKey] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
-  const [showIosGuide, setShowIosGuide] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
-  const { isInstallable, install } = usePWAInstall();
-
-  const RELEASES_URL = 'https://github.com/abuazzzam84-hub/mizan-soft/releases/latest';
-  const webUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   useEffect(() => {
     if (!devUnlocked) return;
@@ -195,111 +186,7 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
               <Download className="h-4 w-4 text-[#C88A2E]" />
               {t(lang, 'downloadsHubTitle')}
             </h5>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {/* Android APK */}
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-              >
-                <span className="flex items-center gap-2">
-                  <Smartphone className="h-4 w-4 text-emerald-600 shrink-0" />
-                  <span>{t(lang, 'downloadAndroid')}</span>
-                </span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-              </a>
-
-              {/* iPhone / iPad PWA */}
-              <button
-                type="button"
-                onClick={async () => {
-                  if (isInstallable) {
-                    await install();
-                  } else {
-                    setShowIosGuide((v) => !v);
-                  }
-                }}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-              >
-                <span className="flex items-center gap-2">
-                  <Smartphone className="h-4 w-4 text-sky-600 shrink-0" />
-                  <span>{t(lang, 'downloadIos')}</span>
-                </span>
-                <Download className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-              </button>
-
-              {/* Smart TV */}
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-              >
-                <span className="flex items-center gap-2">
-                  <Tv className="h-4 w-4 text-purple-600 shrink-0" />
-                  <span>{t(lang, 'downloadSmartTv')}</span>
-                </span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-              </a>
-
-              {/* Windows 7/8/10/11 (x86 & x64) */}
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-              >
-                <span className="flex items-center gap-2">
-                  <Monitor className="h-4 w-4 text-blue-600 shrink-0" />
-                  <span>{t(lang, 'downloadWindows')}</span>
-                </span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-              </a>
-
-              {/* Linux (x86 & x64) */}
-              <a
-                href={RELEASES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-              >
-                <span className="flex items-center gap-2">
-                  <Monitor className="h-4 w-4 text-amber-600 shrink-0" />
-                  <span>{t(lang, 'downloadLinux')}</span>
-                </span>
-                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-              </a>
-
-              {/* Direct Web Browser */}
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(webUrl);
-                  setCopiedUrl(true);
-                  setTimeout(() => setCopiedUrl(false), 2000);
-                }}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-              >
-                <span className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-[#C88A2E] shrink-0" />
-                  <span>{t(lang, 'downloadWeb')}</span>
-                </span>
-                {copiedUrl ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-                )}
-              </button>
-            </div>
-
-            {showIosGuide && (
-              <div className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200">
-                {lang === 'ar'
-                  ? 'لتثبيت التطبيق على iPhone / iPad: افتح الرابط في متصفح Safari ثم اضغط زر المشاركة (Share) واختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).'
-                  : 'To install on iPhone / iPad: open this link in Safari, tap Share, then select "Add to Home Screen".'}
-              </div>
-            )}
+            <PlatformDownloadsGrid lang={lang} />
           </div>
 
           {/* 2. Educational Tutorials & 3. Contact Us (WhatsApp) */}

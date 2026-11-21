@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Download,
   KeyRound,
   Languages,
   Phone,
@@ -9,6 +10,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { PlatformDownloadsGrid } from './QuickModals';
 import {
   AuthSession,
   ConnectionMode,
@@ -50,6 +52,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [busyGoogle, setBusyGoogle] = useState(false);
+  const [showDownloads, setShowDownloads] = useState(false);
 
   const filteredCountries = useMemo(() => {
     const q = countrySearch.trim().toLowerCase();
@@ -466,6 +469,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               </button>
             </form>
           )}
+
+          {/* Multi-Platform Downloads Hub Shortcut on Login Screen */}
+          <div className="mt-5 border-t border-[#C88A2E]/25 pt-4">
+            <button
+              type="button"
+              onClick={() => setShowDownloads((v) => !v)}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E]/45 bg-[#FCFAF7] px-4 py-2.5 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/35 dark:bg-[#140B0E] dark:text-[#F7E3B5]"
+            >
+              <Download className="h-4 w-4 text-[#C88A2E]" />
+              {t(lang, 'downloadsHubTitle')}
+            </button>
+            {showDownloads && (
+              <div className="mt-3">
+                <PlatformDownloadsGrid lang={lang} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

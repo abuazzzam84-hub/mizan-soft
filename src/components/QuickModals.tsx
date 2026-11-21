@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Plus, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Globe,
+  Monitor,
+  Plus,
+  Smartphone,
+  Tv,
+  X,
+} from 'lucide-react';
 import {
   Language,
   Party,
@@ -10,6 +21,9 @@ import {
 import { t } from '../i18n/translations';
 import { zeroBalances } from '../db/storage';
 import { generateId } from '../utils/formatters';
+
+export const OFFICIAL_RELEASES_URL =
+  'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/latest';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -62,9 +76,250 @@ export function usePWAInstall() {
   return { isInstallable: !!deferredPrompt, isInstalled, isIOS, install };
 }
 
+export const PwaInstructionsModal: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  lang: Language;
+  canDirectInstall?: boolean;
+  onDirectInstall?: () => Promise<boolean>;
+}> = ({ open, onClose, lang, canDirectInstall, onDirectInstall }) => {
+  const [copied, setCopied] = useState(false);
+  if (!open) return null;
+
+  const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const handleCopyLink = () => {
+    if (appUrl) {
+      navigator.clipboard?.writeText(appUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-[#C88A2E]/50 bg-white text-neutral-900 shadow-2xl dark:bg-[#1D1014] dark:text-[#F8F3EC]">
+        <div className="flex items-center justify-between bg-[#5C1120] px-5 py-3.5 text-white">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-[#E5A93C]" />
+            <h3 className="text-sm font-bold text-[#F7E3B5]">
+              {lang === 'ar'
+                ? 'تثبيت ميزان سوفت (iOS / الشاشات الذكية / PWA)'
+                : 'Install Mizan Soft (iOS / Smart TV / PWA)'}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-white/80 hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5 text-xs leading-relaxed">
+          <div className="rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]">
+            <div className="mb-1.5 font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              {lang === 'ar'
+                ? '1) للآيفون والآيباد (iPhone / iPad):'
+                : '1) For iPhone & iPad (iOS):'}
+            </div>
+            <p className="text-neutral-700 dark:text-neutral-300">
+              {lang === 'ar'
+                ? 'افتح رابط الويب في متصفح Safari، ثم اضغط على زر المشاركة (Share) واختر «إضافة إلى الشاشة الرئيسية / Add to Home Screen» لتثبيت التطبيق فوراً بدون متجر.'
+                : 'Open the web link in Safari, tap the Share button, then choose "Add to Home Screen" to install immediately without an app store.'}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]">
+            <div className="mb-1.5 font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              {lang === 'ar'
+                ? '2) للشاشات الذكية والأجهزة اللوحية (Smart TV / Chrome):'
+                : '2) For Smart TV & Browsers (Chrome):'}
+            </div>
+            <p className="text-neutral-700 dark:text-neutral-300">
+              {lang === 'ar'
+                ? 'افتح رابط الويب في متصفح Chrome على الشاشة أو الجهاز، ثم افتح القائمة واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية / Add to Home Screen».'
+                : 'Open the web link in Chrome on your Smart TV or device, open the menu, and select "Install App" or "Add to Home Screen".'}
+            </p>
+          </div>
+
+          {/* Direct App Link + Copy Button */}
+          <div className="space-y-1.5">
+            <div className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              {lang === 'ar' ? 'رابط التطبيق المباشر:' : 'Direct App URL:'}
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-[#C88A2E]/40 bg-[#FCFAF7] p-2 dark:bg-[#140B0E]">
+              <span className="font-tabular flex-1 truncate px-1 text-[11px] text-neutral-700 dark:text-neutral-300">
+                {appUrl}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="flex items-center gap-1 rounded-lg bg-[#C88A2E] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#b57b24] whitespace-nowrap shrink-0"
+              >
+                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied
+                  ? lang === 'ar'
+                    ? 'تم النسخ!'
+                    : 'Copied!'
+                  : lang === 'ar'
+                  ? 'نسخ رابط التطبيق المباشر'
+                  : 'Copy Direct Link'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            {canDirectInstall && onDirectInstall && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await onDirectInstall();
+                  if (ok) onClose();
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {t(lang, 'installApp')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-[#5C1120] px-5 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+            >
+              {t(lang, 'close')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const PlatformDownloadsGrid: React.FC<{ lang: Language }> = ({ lang }) => {
+  const { isInstallable, install } = usePWAInstall();
+  const [showPwaModal, setShowPwaModal] = useState(false);
+  const [copiedWeb, setCopiedWeb] = useState(false);
+
+  const webUrl = typeof window !== 'undefined' ? window.location.origin : '';
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {/* Android APK */}
+        <a
+          href={OFFICIAL_RELEASES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span>{t(lang, 'downloadAndroid')}</span>
+          </span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </a>
+
+        {/* Windows 7/8/10/11 (x86 & x64) */}
+        <a
+          href={OFFICIAL_RELEASES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Monitor className="h-4 w-4 text-blue-600 shrink-0" />
+            <span>{t(lang, 'downloadWindows')}</span>
+          </span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </a>
+
+        {/* Linux (x86 & x64) */}
+        <a
+          href={OFFICIAL_RELEASES_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Monitor className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>{t(lang, 'downloadLinux')}</span>
+          </span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </a>
+
+        {/* iPhone / iPad (iOS PWA) -> Instructions Modal */}
+        <button
+          type="button"
+          onClick={() => setShowPwaModal(true)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-sky-600 shrink-0" />
+            <span>{t(lang, 'downloadIos')}</span>
+          </span>
+          <Download className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </button>
+
+        {/* Smart TV / PWA -> Instructions Modal */}
+        <button
+          type="button"
+          onClick={() => setShowPwaModal(true)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Tv className="h-4 w-4 text-purple-600 shrink-0" />
+            <span>{t(lang, 'downloadSmartTv')}</span>
+          </span>
+          <Download className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </button>
+
+        {/* Direct Web Browser */}
+        <button
+          type="button"
+          onClick={() => {
+            if (webUrl) {
+              navigator.clipboard?.writeText(webUrl);
+              setCopiedWeb(true);
+              setTimeout(() => setCopiedWeb(false), 2000);
+            }
+          }}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-[#C88A2E] shrink-0" />
+            <span>
+              {copiedWeb
+                ? lang === 'ar'
+                  ? 'تم نسخ رابط الويب'
+                  : 'Web URL Copied'
+                : t(lang, 'downloadWeb')}
+            </span>
+          </span>
+          {copiedWeb ? (
+            <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+          ) : (
+            <Copy className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+          )}
+        </button>
+      </div>
+
+      <PwaInstructionsModal
+        open={showPwaModal}
+        onClose={() => setShowPwaModal(false)}
+        lang={lang}
+        canDirectInstall={isInstallable}
+        onDirectInstall={install}
+      />
+    </div>
+  );
+};
+
 export const PWAInstallButton: React.FC<{ lang: Language }> = ({ lang }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
 
   if (isInstalled) return null;
 
@@ -86,33 +341,17 @@ export const PWAInstallButton: React.FC<{ lang: Language }> = ({ lang }) => {
       <>
         <button
           type="button"
-          onClick={() => setShowIOSGuide(true)}
+          onClick={() => setShowGuide(true)}
           className="flex items-center gap-1.5 rounded-lg border border-[#E5A93C]/50 bg-[#7A1629] px-3 py-1.5 text-xs font-semibold text-[#F7E3B5] whitespace-nowrap shrink-0"
         >
           <Download className="h-3.5 w-3.5" />
           {t(lang, 'installApp')}
         </button>
-        {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div className="w-full max-w-sm rounded-2xl border border-[#C88A2E]/40 bg-white p-6 text-neutral-900 shadow-xl dark:bg-[#1D1014] dark:text-[#F8F3EC]">
-              <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-                {lang === 'ar' ? 'تثبيت التطبيق على iPhone / iPad' : 'Install on iPhone / iPad'}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-                {lang === 'ar'
-                  ? '1. اضغط على زر المشاركة (Share) في شريط Safari.\n2. اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).'
-                  : '1. Tap the Share button in Safari.\n2. Tap "Add to Home Screen".'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full rounded-lg bg-[#5C1120] py-2 text-sm font-semibold text-white"
-              >
-                {t(lang, 'close')}
-              </button>
-            </div>
-          </div>
-        )}
+        <PwaInstructionsModal
+          open={showGuide}
+          onClose={() => setShowGuide(false)}
+          lang={lang}
+        />
       </>
     );
   }
