@@ -16,6 +16,7 @@
   "build": {
     "appId": "com.mizansoft.accounting",
     "productName": "Mizan Soft",
+    "publish": null,
     "directories": {
       "output": "release"
     },

@@ -116,7 +116,7 @@ jobs:
       - name: Package Windows NSIS & Portable EXE (ia32 32-bit & x64 64-bit)
         run: |
           npm install --no-save --legacy-peer-deps electron@22.3.27 electron-builder
-          npx electron-builder --win nsis portable --x64 --ia32 --config.directories.output=release-win
+          npx electron-builder --win nsis portable --x64 --ia32 --publish never --config.directories.output=release-win
       - name: Upload Windows EXE Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -137,7 +137,7 @@ jobs:
       - name: Package Linux AppImage & Deb
         run: |
           npm install --no-save --legacy-peer-deps electron@22.3.27 electron-builder
-          npx electron-builder --linux AppImage deb --x64 --config.directories.output=release-linux
+          npx electron-builder --linux AppImage deb --x64 --publish never --config.directories.output=release-linux
       - name: Upload Linux Artifacts
         uses: actions/upload-artifact@v4
         with:
