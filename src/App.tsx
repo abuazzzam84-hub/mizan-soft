@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   FileBarChart2,
+  FileText,
   HardDrive,
   Home,
   Info,
@@ -17,6 +18,7 @@ import {
   Package,
   Settings,
   ShoppingBag,
+  ShoppingCart,
   Sun,
   UserCheck,
   Users,
@@ -29,6 +31,7 @@ import {
   AuthSession,
   BusinessIdentity,
   CurrencyCode,
+  DamageVoucher,
   DebtReminderSchedule,
   GlobalLicenseState,
   InventoryItem,
@@ -89,6 +92,7 @@ import {
 import { ReportsCenterModule } from './components/ReportsCenterModule';
 import { PartiesManager, VaultsManager } from './components/VaultsAndPartiesModule';
 import { BusinessIdentitySettings } from './components/BusinessIdentitySettings';
+import { AccountStatementModule } from './components/AccountStatementModule';
 
 function applyInvoiceInventoryEffect(
   inventory: InventoryItem[],
@@ -104,9 +108,15 @@ function applyInvoiceInventoryEffect(
     let delta = 0;
     if (invoice.kind === 'sale' || invoice.kind === 'purchase_return') delta = -qtySum;
     if (invoice.kind === 'purchase' || invoice.kind === 'sale_return') delta = qtySum;
+    const lastUnitPrice = matchingLines[matchingLines.length - 1].unitPrice;
+    const nextCostPrice =
+      invoice.kind === 'purchase' && multiplier === 1 && lastUnitPrice > 0
+        ? lastUnitPrice
+        : item.costPrice;
     return {
       ...item,
       quantity: item.quantity + delta * multiplier,
+      costPrice: nextCostPrice,
       updatedAt: invoice.date,
     };
   });
@@ -446,6 +456,44 @@ export default function App() {
     }));
   };
 
+  const handleAddDamageVoucher = (dv: DamageVoucher) => {
+    commitState((prev) => ({
+      ...prev,
+      inventory: prev.inventory.map((it) =>
+        it.id === dv.itemId
+          ? {
+              ...it,
+              quantity: it.quantity - dv.quantity,
+              updatedAt: dv.date,
+            }
+          : it
+      ),
+      damageVouchers: [dv, ...(prev.damageVouchers || [])],
+    }));
+  };
+
+  const handleDeleteDamageVoucher = (id: string) => {
+    commitState((prev) => {
+      const oldDv = (prev.damageVouchers || []).find((d) => d.id === id);
+      const nextInventory = oldDv
+        ? prev.inventory.map((it) =>
+            it.id === oldDv.itemId
+              ? {
+                  ...it,
+                  quantity: it.quantity + oldDv.quantity,
+                  updatedAt: new Date().toISOString().slice(0, 10),
+                }
+              : it
+          )
+        : prev.inventory;
+      return {
+        ...prev,
+        inventory: nextInventory,
+        damageVouchers: (prev.damageVouchers || []).filter((d) => d.id !== id),
+      };
+    });
+  };
+
   const executeFinalExit = async () => {
     const flushed = await saveDatabaseState(recalculateAllBalances(state));
     setState(flushed);
@@ -541,6 +589,7 @@ export default function App() {
     { id: 'home', label: t(lang, 'tabHome'), icon: <Home className="h-4 w-4" /> },
     { id: 'maintenance', label: t(lang, 'tabMaintenance'), icon: <Wrench className="h-4 w-4" /> },
     { id: 'sales', label: t(lang, 'tabSales'), icon: <ShoppingBag className="h-4 w-4" /> },
+    { id: 'purchases', label: t(lang, 'tabPurchases'), icon: <ShoppingCart className="h-4 w-4" /> },
     { id: 'inventory', label: t(lang, 'tabInventory'), icon: <Package className="h-4 w-4" /> },
     { id: 'accounting', label: t(lang, 'tabAccounting'), icon: <BookOpen className="h-4 w-4" /> },
   ];
@@ -549,6 +598,7 @@ export default function App() {
     { id: 'vaults', label: t(lang, 'subVaults'), icon: <Landmark className="h-4 w-4" /> },
     { id: 'vouchers', label: t(lang, 'subVouchers'), icon: <BookOpen className="h-4 w-4" /> },
     { id: 'remittances', label: t(lang, 'subRemittances'), icon: <Banknote className="h-4 w-4" /> },
+    { id: 'statement', label: t(lang, 'subStatement'), icon: <FileText className="h-4 w-4" /> },
     { id: 'reports', label: t(lang, 'subReports'), icon: <FileBarChart2 className="h-4 w-4" /> },
     { id: 'parties', label: t(lang, 'subParties'), icon: <Users className="h-4 w-4" /> },
     { id: 'settings', label: t(lang, 'subSettings'), icon: <Settings className="h-4 w-4" /> },
@@ -786,6 +836,10 @@ export default function App() {
                 setAccountingSub(sub);
                 if (partyCat) setPartyCategoryFilter(partyCat);
               }}
+              onOpenInventorySub={(sub) => {
+                setMainTab('inventory');
+                setInventorySub(sub);
+              }}
             />
           )}
 
@@ -824,8 +878,10 @@ export default function App() {
             />
           )}
 
-          {mainTab === 'sales' && (
+          {(mainTab === 'sales' || mainTab === 'purchases') && (
             <SalesModule
+              key={mainTab}
+              mode={mainTab === 'purchases' ? 'purchase' : 'sale'}
               state={state}
               lang={lang}
               onSaveInvoice={handleSaveInvoice}
@@ -864,6 +920,11 @@ export default function App() {
                 }))
               }
               onApproveStocktake={handleApproveStocktake}
+              onAddDamageVoucher={handleAddDamageVoucher}
+              onDeleteDamageVoucher={handleDeleteDamageVoucher}
+              onAddParty={(p: Party) =>
+                commitState((prev) => ({ ...prev, parties: [p, ...prev.parties] }))
+              }
             />
           )}
 
@@ -894,6 +955,12 @@ export default function App() {
                   lang={lang}
                   onAddVault={(v) =>
                     commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
+                  }
+                  onUpdateVault={(updatedV) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      vaults: prev.vaults.map((v) => (v.id === updatedV.id ? updatedV : v)),
+                    }))
                   }
                   onUpdateVaultOpening={handleUpdateVaultOpening}
                   onDeleteVault={(id) =>
@@ -930,6 +997,10 @@ export default function App() {
                   onAddVault={(v: VaultChannel) =>
                     commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
                   }
+                  onOpenDamageVoucher={() => {
+                    setMainTab('inventory');
+                    setInventorySub('damage');
+                  }}
                 />
               )}
 
@@ -953,6 +1024,10 @@ export default function App() {
                     commitState((prev) => ({ ...prev, vaults: [...prev.vaults, v] }))
                   }
                 />
+              )}
+
+              {accountingSub === 'statement' && (
+                <AccountStatementModule state={state} lang={lang} />
               )}
 
               {accountingSub === 'reports' && (
@@ -1031,8 +1106,8 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom 5-Tab Navigation Bar */}
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#C88A2E]/35 bg-white/95 backdrop-blur-xs lg:hidden dark:bg-[#1D1014]/95">
+      {/* Mobile Bottom 6-Tab Navigation Bar */}
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#C88A2E]/35 bg-white/95 backdrop-blur-xs lg:hidden dark:bg-[#1D1014]/95">
         {mainTabs.map((tab) => (
           <button
             key={tab.id}

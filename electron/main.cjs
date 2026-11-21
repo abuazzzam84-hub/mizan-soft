@@ -1,6 +1,10 @@
 const { app, BrowserWindow, shell } = require('electron');
 const path = require('path');
 
+// Compatibility switches for Windows 7/8 and Linux AppImage/sandbox environments
+app.commandLine.appendSwitch('no-sandbox');
+app.commandLine.appendSwitch('disable-gpu-sandbox');
+
 function createWindow() {
   const mainWindow = new BrowserWindow({
     width: 1366,

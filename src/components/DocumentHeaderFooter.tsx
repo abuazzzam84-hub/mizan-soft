@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { forwardRef, useRef, useState } from 'react';
 import { Printer, X } from 'lucide-react';
 import { BusinessIdentity, Language, PrintPaperFormat } from '../types/accounting';
 import { t } from '../i18n/translations';
+import { DocumentShareBar } from './DocumentShareBar';
 
 interface DocumentShellProps {
   identity: BusinessIdentity;
@@ -13,143 +14,140 @@ interface DocumentShellProps {
   children: React.ReactNode;
 }
 
-export const PrintableDocumentLayout: React.FC<DocumentShellProps> = ({
-  identity,
-  lang,
-  title,
-  docNumber,
-  docDate,
-  paperFormat = 'A4',
-  children,
-}) => {
-  const displayShopName =
-    identity.businessName.trim() || (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft');
+export const PrintableDocumentLayout = forwardRef<HTMLDivElement, DocumentShellProps>(
+  ({ identity, lang, title, docNumber, docDate, paperFormat = 'A4', children }, ref) => {
+    const displayShopName =
+      identity.businessName.trim() || (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft');
 
-  const isThermal = paperFormat === '80mm' || paperFormat === '58mm';
-  const widthClass =
-    paperFormat === '58mm'
-      ? 'mx-auto max-w-[230px] p-3 text-[10px]'
-      : paperFormat === '80mm'
-      ? 'mx-auto max-w-[310px] p-4 text-[11px]'
-      : 'p-6 text-sm';
+    const isThermal = paperFormat === '80mm' || paperFormat === '58mm';
+    const widthClass =
+      paperFormat === '58mm'
+        ? 'mx-auto max-w-[230px] p-3 text-[10px]'
+        : paperFormat === '80mm'
+        ? 'mx-auto max-w-[310px] p-4 text-[11px]'
+        : 'p-6 text-sm';
 
-  return (
-    <div
-      className={`print-sheet rounded-xl border border-[#C88A2E]/35 bg-white text-[#1E1416] shadow-sm ${widthClass}`}
-    >
-      {/* Header */}
+    return (
       <div
-        className={`border-b-2 border-[#5C1120] pb-3 ${
-          isThermal
-            ? 'flex flex-col items-center text-center gap-2'
-            : 'flex flex-wrap items-start justify-between gap-4'
-        }`}
+        ref={ref}
+        className={`print-sheet rounded-xl border border-[#C88A2E]/35 bg-white text-[#1E1416] shadow-sm ${widthClass}`}
       >
-        <div className={`flex items-center gap-3 ${isThermal ? 'flex-col' : ''}`}>
-          {identity.showLogo && identity.logoDataUrl && (
-            <img
-              src={identity.logoDataUrl}
-              alt={displayShopName}
-              referrerPolicy="no-referrer"
-              className={`${
-                isThermal ? 'h-12 w-12' : 'h-16 w-16'
-              } rounded-lg border border-[#C88A2E]/40 object-contain bg-white p-1`}
-            />
-          )}
-          <div>
-            <h2 className={`${isThermal ? 'text-sm' : 'text-xl'} font-bold text-[#5C1120]`}>
-              {displayShopName}
-            </h2>
-            {identity.descriptionAddressPhone.trim() ? (
-              <p className="mt-1 max-w-md whitespace-pre-line text-[11px] text-neutral-600">
-                {identity.descriptionAddressPhone}
-              </p>
-            ) : (
-              <p className="mt-1 text-[11px] text-neutral-500">
-                {lang === 'ar'
-                  ? 'نظام المحاسبة والإدارة المتكامل'
-                  : 'Integrated Accounting & Business Management'}
-              </p>
+        {/* Header */}
+        <div
+          className={`border-b-2 border-[#5C1120] pb-3 ${
+            isThermal
+              ? 'flex flex-col items-center text-center gap-2'
+              : 'flex flex-wrap items-start justify-between gap-4'
+          }`}
+        >
+          <div className={`flex items-center gap-3 ${isThermal ? 'flex-col' : ''}`}>
+            {identity.showLogo && identity.logoDataUrl && (
+              <img
+                src={identity.logoDataUrl}
+                alt={displayShopName}
+                referrerPolicy="no-referrer"
+                className={`${
+                  isThermal ? 'h-12 w-12' : 'h-16 w-16'
+                } rounded-lg border border-[#C88A2E]/40 object-contain bg-white p-1`}
+              />
+            )}
+            <div>
+              <h2 className={`${isThermal ? 'text-sm' : 'text-xl'} font-bold text-[#5C1120]`}>
+                {displayShopName}
+              </h2>
+              {identity.descriptionAddressPhone.trim() ? (
+                <p className="mt-1 max-w-md whitespace-pre-line text-[11px] text-neutral-600">
+                  {identity.descriptionAddressPhone}
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-neutral-500">
+                  {lang === 'ar'
+                    ? 'نظام المحاسبة والإدارة المتكامل'
+                    : 'Integrated Accounting & Business Management'}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className={isThermal ? 'text-center w-full' : 'text-end'}>
+            <div className="inline-block rounded-lg bg-[#5C1120] px-3 py-1 text-xs font-bold text-[#F7E3B5]">
+              {title}
+            </div>
+            {(docNumber || docDate) && (
+              <div className="mt-1.5 space-y-0.5 text-[11px] text-neutral-600 font-tabular">
+                {docNumber && (
+                  <div>
+                    {lang === 'ar' ? 'الرقم:' : 'No:'}{' '}
+                    <span className="font-semibold text-neutral-900">{docNumber}</span>
+                  </div>
+                )}
+                {docDate && (
+                  <div>
+                    {lang === 'ar' ? 'التاريخ:' : 'Date:'}{' '}
+                    <span className="font-semibold text-neutral-900">{docDate}</span>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
 
-        <div className={isThermal ? 'text-center w-full' : 'text-end'}>
-          <div className="inline-block rounded-lg bg-[#5C1120] px-3 py-1 text-xs font-bold text-[#F7E3B5]">
-            {title}
-          </div>
-          {(docNumber || docDate) && (
-            <div className="mt-1.5 space-y-0.5 text-[11px] text-neutral-600 font-tabular">
-              {docNumber && (
-                <div>
-                  {lang === 'ar' ? 'الرقم:' : 'No:'}{' '}
-                  <span className="font-semibold text-neutral-900">{docNumber}</span>
+        {/* Body */}
+        <div className="my-4">{children}</div>
+
+        {/* Footer with Stamp & Signature */}
+        <div className="mt-4 border-t border-[#C88A2E]/35 pt-3">
+          <div
+            className={`flex flex-wrap items-end justify-between gap-4 ${
+              isThermal ? 'flex-col items-center text-center' : ''
+            }`}
+          >
+            <div className="max-w-md text-[11px] text-neutral-600">
+              {identity.invoiceFooter.trim() ||
+                (lang === 'ar'
+                  ? 'تم إصدار هذا المستند عبر نظام ميزان سوفت'
+                  : 'Generated by Mizan Soft Accounting System')}
+            </div>
+
+            <div className="flex items-end gap-6">
+              {identity.showStamp && identity.stampDataUrl && (
+                <div className="text-center">
+                  <img
+                    src={identity.stampDataUrl}
+                    alt={lang === 'ar' ? 'الختم الرسمي' : 'Official Stamp'}
+                    referrerPolicy="no-referrer"
+                    className={`mx-auto object-contain opacity-90 ${
+                      isThermal ? 'h-16 w-16' : 'h-24 w-24'
+                    }`}
+                  />
+                  <div className="mt-1 text-[10px] font-medium text-neutral-500">
+                    {lang === 'ar' ? 'الختم الرسمي' : 'Official Stamp'}
+                  </div>
                 </div>
               )}
-              {docDate && (
-                <div>
-                  {lang === 'ar' ? 'التاريخ:' : 'Date:'}{' '}
-                  <span className="font-semibold text-neutral-900">{docDate}</span>
+
+              {identity.showSignature && identity.signatureDataUrl && (
+                <div className="text-center">
+                  <img
+                    src={identity.signatureDataUrl}
+                    alt={lang === 'ar' ? 'التوقيع الإلكتروني' : 'Signature'}
+                    referrerPolicy="no-referrer"
+                    className={`mx-auto object-contain ${isThermal ? 'h-10 w-24' : 'h-16 w-36'}`}
+                  />
+                  <div className="mt-1 border-t border-neutral-300 pt-1 text-[10px] font-medium text-neutral-500">
+                    {lang === 'ar' ? 'التوقيع المعتمد' : 'Authorized Signature'}
+                  </div>
                 </div>
               )}
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Body */}
-      <div className="my-4">{children}</div>
-
-      {/* Footer with Stamp & Signature */}
-      <div className="mt-4 border-t border-[#C88A2E]/35 pt-3">
-        <div
-          className={`flex flex-wrap items-end justify-between gap-4 ${
-            isThermal ? 'flex-col items-center text-center' : ''
-          }`}
-        >
-          <div className="max-w-md text-[11px] text-neutral-600">
-            {identity.invoiceFooter.trim() ||
-              (lang === 'ar'
-                ? 'تم إصدار هذا المستند عبر نظام ميزان سوفت'
-                : 'Generated by Mizan Soft Accounting System')}
-          </div>
-
-          <div className="flex items-end gap-6">
-            {identity.showStamp && identity.stampDataUrl && (
-              <div className="text-center">
-                <img
-                  src={identity.stampDataUrl}
-                  alt={lang === 'ar' ? 'الختم الرسمي' : 'Official Stamp'}
-                  referrerPolicy="no-referrer"
-                  className={`mx-auto object-contain opacity-90 ${
-                    isThermal ? 'h-16 w-16' : 'h-24 w-24'
-                  }`}
-                />
-                <div className="mt-1 text-[10px] font-medium text-neutral-500">
-                  {lang === 'ar' ? 'الختم الرسمي' : 'Official Stamp'}
-                </div>
-              </div>
-            )}
-
-            {identity.showSignature && identity.signatureDataUrl && (
-              <div className="text-center">
-                <img
-                  src={identity.signatureDataUrl}
-                  alt={lang === 'ar' ? 'التوقيع الإلكتروني' : 'Signature'}
-                  referrerPolicy="no-referrer"
-                  className={`mx-auto object-contain ${isThermal ? 'h-10 w-24' : 'h-16 w-36'}`}
-                />
-                <div className="mt-1 border-t border-neutral-300 pt-1 text-[10px] font-medium text-neutral-500">
-                  {lang === 'ar' ? 'التوقيع المعتمد' : 'Authorized Signature'}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
-    </div>
-  );
-};
+    );
+  }
+);
+
+PrintableDocumentLayout.displayName = 'PrintableDocumentLayout';
 
 interface PrintModalProps {
   open: boolean;
@@ -159,6 +157,8 @@ interface PrintModalProps {
   title: string;
   docNumber?: string;
   docDate?: string;
+  targetPhone?: string;
+  shareSummary?: string;
   children: React.ReactNode;
 }
 
@@ -170,11 +170,20 @@ export const PrintPreviewModal: React.FC<PrintModalProps> = ({
   title,
   docNumber,
   docDate,
+  targetPhone,
+  shareSummary,
   children,
 }) => {
   const [paperFormat, setPaperFormat] = useState<PrintPaperFormat>('A4');
+  const printSheetRef = useRef<HTMLDivElement | null>(null);
 
   if (!open) return null;
+
+  const shopName =
+    identity.businessName.trim() || (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft');
+  const defaultShareText =
+    shareSummary ||
+    `${shopName}\n${title}${docNumber ? ` #${docNumber}` : ''}${docDate ? ` (${docDate})` : ''}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
@@ -222,8 +231,9 @@ export const PrintPreviewModal: React.FC<PrintModalProps> = ({
           </div>
         </div>
 
-        <div className="overflow-y-auto p-5">
+        <div className="overflow-y-auto p-5 space-y-4">
           <PrintableDocumentLayout
+            ref={printSheetRef}
             identity={identity}
             lang={lang}
             title={title}
@@ -233,6 +243,18 @@ export const PrintPreviewModal: React.FC<PrintModalProps> = ({
           >
             {children}
           </PrintableDocumentLayout>
+
+          <DocumentShareBar
+            lang={lang}
+            identity={identity}
+            title={title}
+            fileName={`${title}_${docNumber || docDate || 'Document'}`}
+            docNumber={docNumber}
+            docDate={docDate}
+            targetPhone={targetPhone}
+            shareMessage={defaultShareText}
+            getPrintElement={() => printSheetRef.current}
+          />
         </div>
       </div>
     </div>

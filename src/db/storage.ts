@@ -125,6 +125,7 @@ export function createCleanInitialState(accountId = 'default'): MizanDatabaseSta
     parties: [],
     inventory: [],
     stocktakes: [],
+    damageVouchers: [],
     vouchers: [],
     remittances: [],
     invoices: [],
@@ -182,7 +183,14 @@ export function recalculateAllBalances(state: MizanDatabaseState): MizanDatabase
       addToParty(vch.partyId, vch.currency, -vch.amount);
     } else if (vch.type === 'payment') {
       addToVault(vch.vaultId, vch.currency, -vch.amount);
-      addToParty(vch.partyId, vch.currency, vch.amount);
+      const settleCurr = vch.targetCurrency || vch.currency;
+      const settleAmt =
+        vch.targetCurrency &&
+        vch.targetCurrency !== vch.currency &&
+        Number.isFinite(vch.targetAmount)
+          ? (vch.targetAmount as number)
+          : vch.amount;
+      addToParty(vch.partyId, settleCurr, settleAmt);
     } else if (vch.type === 'journal') {
       addToVault(vch.vaultId, vch.currency, -vch.amount);
       addToParty(vch.partyId, vch.currency, -vch.amount);
@@ -191,6 +199,10 @@ export function recalculateAllBalances(state: MizanDatabaseState): MizanDatabase
       if (vch.targetVaultId) addToVault(vch.targetVaultId, tCurr, tAmt);
       if (vch.targetPartyId) addToParty(vch.targetPartyId, tCurr, tAmt);
     }
+  }
+
+  for (const dv of state.damageVouchers || []) {
+    addToParty(dv.damageAccountId, dv.currency, dv.totalCost);
   }
 
   for (const rem of state.remittances) {
@@ -312,6 +324,7 @@ function mergeWithDefaults(
     parties: partial.parties || [],
     inventory: partial.inventory || [],
     stocktakes: partial.stocktakes || [],
+    damageVouchers: partial.damageVouchers || [],
     vouchers: partial.vouchers || [],
     remittances: partial.remittances || [],
     invoices: partial.invoices || [],

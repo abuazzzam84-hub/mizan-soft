@@ -547,6 +547,8 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
         title={lang === 'ar' ? 'سند استلام وصيانة جهاز' : 'Device Maintenance Receipt'}
         docNumber={printTicket?.ticketNo}
         docDate={printTicket?.date}
+        targetPhone={printTicket?.customerPhone || ''}
+        shareSummary={printTicket ? buildReadyMessage(printTicket) : ''}
       >
         {printTicket && (
           <div className="space-y-4 text-sm">

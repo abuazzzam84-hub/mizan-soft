@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  AlertOctagon,
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ClipboardCheck,
   Edit3,
@@ -12,17 +14,21 @@ import {
 } from 'lucide-react';
 import {
   CurrencyCode,
+  DamageVoucher,
   InventoryItem,
   InventorySubTab,
   ItemKind,
   Language,
   MizanDatabaseState,
+  Party,
   StocktakeLine,
   StocktakeRecord,
 } from '../types/accounting';
 import { t } from '../i18n/translations';
 import { ALL_CURRENCIES } from '../db/storage';
 import { formatAmount, generateId } from '../utils/formatters';
+import { BarcodeCameraModal } from './BarcodeCameraModal';
+import { DamageVoucherSection } from './DamageVoucherSection';
 
 interface InventoryModuleProps {
   state: MizanDatabaseState;
@@ -32,6 +38,9 @@ interface InventoryModuleProps {
   onSaveItem: (item: InventoryItem) => void;
   onDeleteItem: (id: string) => void;
   onApproveStocktake: (record: StocktakeRecord) => void;
+  onAddDamageVoucher: (dv: DamageVoucher) => void;
+  onDeleteDamageVoucher: (id: string) => void;
+  onAddParty: (party: Party) => void;
 }
 
 export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
@@ -42,6 +51,9 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
   onSaveItem,
   onDeleteItem,
   onApproveStocktake,
+  onAddDamageVoucher,
+  onDeleteDamageVoucher,
+  onAddParty,
 }) => {
   const isAdmin = state.settings.userRole === 'Admin';
   // Inventory Item Form State
@@ -59,6 +71,7 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
     state.settings.defaultCurrency || 'YER'
   );
   const [searchTerm, setSearchTerm] = useState('');
+  const [cameraTarget, setCameraTarget] = useState<'form' | 'search' | null>(null);
 
   // Smart Stocktake & Manual Adjustment State
   const [adjustMode, setAdjustMode] = useState<'delta' | 'actual'>('delta');
@@ -211,7 +224,7 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Independent Section Switcher: 1) Inventory & Items  |  2) Smart Stocktake & Manual Adjustment */}
+      {/* Section Switcher: 1) Inventory & Items | 2) Smart Stocktake | 3) Goods Damage Voucher */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#C88A2E]/35 bg-white p-2 dark:bg-[#1D1014]">
         <button
           type="button"
@@ -238,9 +251,30 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
           <ClipboardCheck className="h-4 w-4" />
           {t(lang, 'subStocktake')}
         </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeSubTab('damage')}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
+            subTab === 'damage'
+              ? 'bg-[#5C1120] text-[#F7E3B5]'
+              : 'text-neutral-700 hover:bg-[#F7E3B5]/30 dark:text-neutral-300'
+          }`}
+        >
+          <AlertOctagon className="h-4 w-4" />
+          {t(lang, 'subDamageVoucher')}
+        </button>
       </div>
 
-      {subTab === 'items' ? (
+      {subTab === 'damage' ? (
+        <DamageVoucherSection
+          state={state}
+          lang={lang}
+          onAddDamageVoucher={onAddDamageVoucher}
+          onDeleteDamageVoucher={onDeleteDamageVoucher}
+          onAddParty={onAddParty}
+        />
+      ) : subTab === 'items' ? (
         <>
           {/* Section 1: Inventory & Items Management */}
           <form
@@ -270,8 +304,8 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
                   onChange={(e) => setKind(e.target.value as ItemKind)}
                   className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
                 >
-                  <option value="stock">{t(lang, 'itemKindStock')}</option>
-                  <option value="service">{t(lang, 'itemKindService')}</option>
+                  <option value="stock">{lang === 'ar' ? 'صنف مخزني' : 'Stock Item'}</option>
+                  <option value="service">{lang === 'ar' ? 'صنف خدمي' : 'Service Item'}</option>
                 </select>
               </div>
 
@@ -309,12 +343,22 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold">{t(lang, 'barcode')}</label>
-                <input
-                  type="text"
-                  value={barcode}
-                  onChange={(e) => setBarcode(e.target.value)}
-                  className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
-                />
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={barcode}
+                    onChange={(e) => setBarcode(e.target.value)}
+                    className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCameraTarget('form')}
+                    title={t(lang, 'scanBarcodeCamera')}
+                    className="rounded-lg bg-[#E5A93C] px-2.5 text-[#4A0C18] hover:bg-[#F7E3B5] shrink-0"
+                  >
+                    <Camera className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               {kind === 'stock' && (
@@ -400,15 +444,25 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
               <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
                 {t(lang, 'subInventoryItems')} ({state.inventory.length})
               </h3>
-              <div className="relative w-64">
-                <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-neutral-400" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={t(lang, 'search')}
-                  className="w-full rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] py-2 ps-9 pe-3 text-xs dark:bg-[#140B0E]"
-                />
+              <div className="flex items-center gap-2">
+                <div className="relative w-64">
+                  <Search className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-neutral-400" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={t(lang, 'search')}
+                    className="w-full rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] py-2 ps-9 pe-3 text-xs dark:bg-[#140B0E]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCameraTarget('search')}
+                  className="flex items-center gap-1 rounded-xl bg-[#E5A93C] px-3 py-2 text-xs font-bold text-[#4A0C18] hover:bg-[#F7E3B5] whitespace-nowrap shrink-0"
+                >
+                  <Camera className="h-4 w-4" />
+                  {t(lang, 'scanBarcodeCamera')}
+                </button>
               </div>
             </div>
 
@@ -421,6 +475,7 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
                     <tr className="border-b border-[#C88A2E]/25 text-neutral-500">
                       <th className="py-2.5 px-2 text-start">{t(lang, 'skuCode')}</th>
                       <th className="py-2.5 px-2 text-start">{t(lang, 'itemName')}</th>
+                      <th className="py-2.5 px-2 text-start">{t(lang, 'classification')}</th>
                       <th className="py-2.5 px-2 text-start">{t(lang, 'itemCategory')}</th>
                       <th className="py-2.5 px-2 text-end">{t(lang, 'quantity')}</th>
                       <th className="py-2.5 px-2 text-end">{t(lang, 'costPrice')}</th>
@@ -436,16 +491,32 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
                           <td className="font-tabular py-3 px-2 font-semibold">{it.sku}</td>
                           <td className="py-3 px-2">
                             <div className="font-bold">{it.name}</div>
-                            <div className="text-[11px] text-neutral-500">
-                              {it.kind === 'stock'
-                                ? lang === 'ar'
-                                  ? 'مخزني'
-                                  : 'Stock'
-                                : lang === 'ar'
-                                ? 'خدمي'
-                                : 'Service'}
-                              {it.barcode ? ` · ${it.barcode}` : ''}
-                            </div>
+                            {it.barcode && (
+                              <div className="font-tabular text-[11px] text-neutral-500">
+                                {it.barcode}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-2">
+                            <select
+                              value={it.kind}
+                              disabled={!isAdmin}
+                              onChange={(e) =>
+                                onSaveItem({
+                                  ...it,
+                                  kind: e.target.value as ItemKind,
+                                  updatedAt: new Date().toISOString().slice(0, 10),
+                                })
+                              }
+                              className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-2 py-1 text-[11px] font-bold dark:bg-[#140B0E] disabled:opacity-70"
+                            >
+                              <option value="stock">
+                                {lang === 'ar' ? 'صنف مخزني' : 'Stock Item'}
+                              </option>
+                              <option value="service">
+                                {lang === 'ar' ? 'صنف خدمي' : 'Service Item'}
+                              </option>
+                            </select>
                           </td>
                           <td className="py-3 px-2">{it.category}</td>
                           <td className="font-tabular py-3 px-2 text-end font-bold">
@@ -731,6 +802,16 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
           </div>
         </div>
       )}
+
+      <BarcodeCameraModal
+        open={cameraTarget !== null}
+        onClose={() => setCameraTarget(null)}
+        lang={lang}
+        onDetected={(code) => {
+          if (cameraTarget === 'form') setBarcode(code);
+          else if (cameraTarget === 'search') setSearchTerm(code);
+        }}
+      />
     </div>
   );
 };

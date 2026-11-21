@@ -41,6 +41,7 @@ interface VouchersModuleProps {
   onDeleteVoucher: (id: string) => void;
   onAddParty: (party: Party) => void;
   onAddVault: (vault: VaultChannel) => void;
+  onOpenDamageVoucher?: () => void;
 }
 
 export const VouchersModule: React.FC<VouchersModuleProps> = ({
@@ -51,6 +52,7 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
   onDeleteVoucher,
   onAddParty,
   onAddVault,
+  onOpenDamageVoucher,
 }) => {
   const isAdmin = state.settings.userRole === 'Admin';
 
@@ -73,7 +75,8 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
   const [attachmentName, setAttachmentName] = useState('');
   const [listeningVoice, setListeningVoice] = useState(false);
 
-  // Journal & Multi-Currency Exchange fields
+  // Cross-currency settlement option inside Payment Voucher + Journal Exchange
+  const [crossCurrencyPayment, setCrossCurrencyPayment] = useState(false);
   const [targetVaultId, setTargetVaultId] = useState('bank-kuraimi');
   const [targetPartyId, setTargetPartyId] = useState('none');
   const [targetCurrency, setTargetCurrency] = useState<CurrencyCode>('SAR');
@@ -98,6 +101,7 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
     setDescription('');
     setAttachmentDataUrl(null);
     setAttachmentName('');
+    setCrossCurrencyPayment(false);
   };
 
   const handleStartEditVoucher = (v: Voucher) => {
@@ -119,6 +123,12 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
       setTargetPartyId(v.targetPartyId || 'none');
       setTargetCurrency(v.targetCurrency || 'SAR');
       setExchangeRate(String(v.exchangeRate || 1));
+    } else if (v.type === 'payment' && v.targetCurrency && v.targetCurrency !== v.currency) {
+      setCrossCurrencyPayment(true);
+      setTargetCurrency(v.targetCurrency);
+      setExchangeRate(String(v.exchangeRate || 1));
+    } else {
+      setCrossCurrencyPayment(false);
     }
   };
 
@@ -202,6 +212,12 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
             exchangeRate: rateNum,
             targetAmount: computedTargetAmount,
           }
+        : activeTab === 'payment' && crossCurrencyPayment
+        ? {
+            targetCurrency,
+            exchangeRate: rateNum,
+            targetAmount: computedTargetAmount,
+          }
         : {}),
       createdAt: existing?.createdAt || today,
     };
@@ -274,7 +290,7 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
         onSubmit={handlePostVoucher}
         className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]"
       >
-        <div className="mb-4 flex items-center justify-between border-b border-[#C88A2E]/20 pb-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#C88A2E]/20 pb-3">
           <h2 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
             {editingVoucherId
               ? `${t(lang, 'edit')}: ${editingVoucherNo}`
@@ -284,16 +300,27 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
               ? t(lang, 'voucherPayment')
               : t(lang, 'voucherJournal')}
           </h2>
-          {editingVoucherId && (
-            <button
-              type="button"
-              onClick={resetVoucherForm}
-              className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold"
-            >
-              <X className="h-3.5 w-3.5" />
-              {t(lang, 'cancel')}
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {onOpenDamageVoucher && (
+              <button
+                type="button"
+                onClick={onOpenDamageVoucher}
+                className="rounded-lg border border-red-500/40 bg-red-50 px-3 py-1 text-xs font-bold text-red-700 hover:bg-red-100 dark:bg-red-950/30 dark:text-red-300"
+              >
+                {t(lang, 'subDamageVoucher')}
+              </button>
+            )}
+            {editingVoucherId && (
+              <button
+                type="button"
+                onClick={resetVoucherForm}
+                className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold"
+              >
+                <X className="h-3.5 w-3.5" />
+                {t(lang, 'cancel')}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -378,18 +405,95 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
           </div>
 
           {activeTab !== 'journal' ? (
-            <div>
-              <label className="mb-1 block text-xs font-semibold">{t(lang, 'classification')}</label>
-              <select
-                value={classification}
-                onChange={(e) => setClassification(e.target.value as VoucherClassification)}
-                className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
-              >
-                <option value="cash">{t(lang, 'classCash')}</option>
-                <option value="balances">{t(lang, 'classBalances')}</option>
-                <option value="receivables_payables">{t(lang, 'classReceivables')}</option>
-              </select>
-            </div>
+            <>
+              <div>
+                <label className="mb-1 block text-xs font-semibold">{t(lang, 'classification')}</label>
+                <select
+                  value={classification}
+                  onChange={(e) => setClassification(e.target.value as VoucherClassification)}
+                  className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+                >
+                  <option value="cash">{t(lang, 'classCash')}</option>
+                  <option value="balances">{t(lang, 'classBalances')}</option>
+                  <option value="receivables_payables">{t(lang, 'classReceivables')}</option>
+                </select>
+              </div>
+
+              {activeTab === 'payment' && (
+                <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-[#C88A2E]/30 bg-[#FCFAF7] p-3 dark:bg-[#140B0E]">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                    <input
+                      type="checkbox"
+                      checked={crossCurrencyPayment}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setCrossCurrencyPayment(checked);
+                        if (checked) {
+                          const defaultTgt = currency === 'SAR' ? 'YER' : 'SAR';
+                          setTargetCurrency(defaultTgt);
+                          const srcSell = state.settings.currencyRates[currency]?.sellRate || 1;
+                          const tgtBuy = state.settings.currencyRates[defaultTgt]?.buyRate || 1;
+                          if (srcSell > 0 && tgtBuy > 0) {
+                            setExchangeRate(String(Number((srcSell / tgtBuy).toFixed(6))));
+                          }
+                        }
+                      }}
+                      className="h-4 w-4 accent-[#5C1120]"
+                    />
+                    {t(lang, 'crossCurrencySettle')}
+                  </label>
+
+                  {crossCurrencyPayment && (
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold">
+                          {t(lang, 'partyCurrencyLabel')}
+                        </label>
+                        <select
+                          value={targetCurrency}
+                          onChange={(e) => {
+                            const tc = e.target.value as CurrencyCode;
+                            setTargetCurrency(tc);
+                            const srcSell = state.settings.currencyRates[currency]?.sellRate || 1;
+                            const tgtBuy = state.settings.currencyRates[tc]?.buyRate || 1;
+                            if (srcSell > 0 && tgtBuy > 0) {
+                              setExchangeRate(String(Number((srcSell / tgtBuy).toFixed(6))));
+                            }
+                          }}
+                          className="w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-1.5 text-xs dark:bg-[#1D1014]"
+                        >
+                          {ALL_CURRENCIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold">
+                          {t(lang, 'exchangeRate')} ({currency} → {targetCurrency})
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={exchangeRate}
+                          onChange={(e) => setExchangeRate(e.target.value)}
+                          className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-1.5 text-xs font-bold dark:bg-[#1D1014]"
+                        />
+                      </div>
+                      <div className="flex flex-col justify-end rounded-lg bg-white px-3 py-1.5 border border-[#C88A2E]/25 dark:bg-[#1D1014]">
+                        <span className="text-[10px] text-neutral-500">
+                          {t(lang, 'convertedAmount')}
+                        </span>
+                        <span className="font-tabular text-sm font-extrabold text-[#5C1120] dark:text-[#F7E3B5]">
+                          {formatAmount(computedTargetAmount, targetCurrency)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           ) : (
             <>
               <div>
@@ -568,11 +672,13 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
                       <td className="py-2.5 px-2 max-w-[200px] truncate">{v.description}</td>
                       <td className="font-tabular py-2.5 px-2 text-end font-bold">
                         {formatAmount(v.amount, v.currency)}
-                        {v.type === 'journal' && v.targetAmount !== undefined && (
-                          <div className="text-[11px] text-[#C88A2E]">
-                            → {formatAmount(v.targetAmount, v.targetCurrency)}
-                          </div>
-                        )}
+                        {v.targetAmount !== undefined &&
+                          v.targetCurrency &&
+                          (v.type === 'journal' || v.targetCurrency !== v.currency) && (
+                            <div className="text-[11px] text-[#C88A2E]">
+                              → {formatAmount(v.targetAmount, v.targetCurrency)}
+                            </div>
+                          )}
                       </td>
                       <td className="py-2.5 px-2">
                         <div className="flex justify-end gap-1">
@@ -635,6 +741,36 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
         }
         docNumber={printVoucher?.voucherNo}
         docDate={printVoucher?.date}
+        targetPhone={
+          printVoucher
+            ? state.parties.find((p) => p.id === printVoucher.partyId)?.phone || ''
+            : ''
+        }
+        shareSummary={
+          printVoucher
+            ? `${
+                state.businessIdentity.businessName.trim() ||
+                (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft')
+              }\n${
+                printVoucher.type === 'receipt'
+                  ? t(lang, 'voucherReceipt')
+                  : printVoucher.type === 'payment'
+                  ? t(lang, 'voucherPayment')
+                  : t(lang, 'voucherJournal')
+              } #${printVoucher.voucherNo}\n${t(lang, 'selectParty')}: ${
+                printVoucher.partyName
+              }\n${t(lang, 'amount')}: ${formatAmount(
+                printVoucher.amount,
+                printVoucher.currency
+              )}${
+                printVoucher.targetAmount !== undefined &&
+                printVoucher.targetCurrency &&
+                printVoucher.targetCurrency !== printVoucher.currency
+                  ? ` → ${formatAmount(printVoucher.targetAmount, printVoucher.targetCurrency)}`
+                  : ''
+              }\n${printVoucher.description}`
+            : ''
+        }
       >
         {printVoucher && (
           <div className="space-y-3 text-sm">
@@ -647,6 +783,13 @@ export const VouchersModule: React.FC<VouchersModuleProps> = ({
                 <span className="text-neutral-500">{t(lang, 'amount')}: </span>
                 <strong className="font-tabular text-[#5C1120]">
                   {formatAmount(printVoucher.amount, printVoucher.currency)}
+                  {printVoucher.targetAmount !== undefined &&
+                    printVoucher.targetCurrency &&
+                    printVoucher.targetCurrency !== printVoucher.currency && (
+                      <span className="ms-2 text-[#C88A2E]">
+                        → {formatAmount(printVoucher.targetAmount, printVoucher.targetCurrency)}
+                      </span>
+                    )}
                 </strong>
               </div>
               <div className="col-span-2">

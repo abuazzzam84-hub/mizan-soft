@@ -3,14 +3,20 @@ import {
   Activity,
   Check,
   Copy,
+  Download,
+  ExternalLink,
+  Globe,
   KeyRound,
   Lock,
   MessageCircle,
+  Monitor,
+  PlayCircle,
   ShieldCheck,
   Smartphone,
-  Users,
+  Tv,
   X,
 } from 'lucide-react';
+import { usePWAInstall } from './QuickModals';
 import {
   DeviceTelemetryRecord,
   GlobalLicenseState,
@@ -64,6 +70,12 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
   const [selectedTier, setSelectedTier] = useState<LicenseTier>('yearly');
   const [generatedKey, setGeneratedKey] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const { isInstallable, install } = usePWAInstall();
+
+  const RELEASES_URL = 'https://github.com/abuazzzam84-hub/mizan-soft/releases/latest';
+  const webUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   useEffect(() => {
     if (!devUnlocked) return;
@@ -174,6 +186,178 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
             </p>
             <div className="mt-2 font-tabular text-xs text-neutral-600 dark:text-neutral-300">
               Device ID: <strong className="text-[#5C1120] dark:text-[#E5A93C]">{currentDeviceId}</strong>
+            </div>
+          </div>
+
+          {/* 1. Unified All-Platform Downloads Hub */}
+          <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-4 dark:bg-[#140B0E]">
+            <h5 className="flex items-center gap-2 text-sm font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              <Download className="h-4 w-4 text-[#C88A2E]" />
+              {t(lang, 'downloadsHubTitle')}
+            </h5>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {/* Android APK */}
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+              >
+                <span className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <span>{t(lang, 'downloadAndroid')}</span>
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+              </a>
+
+              {/* iPhone / iPad PWA */}
+              <button
+                type="button"
+                onClick={async () => {
+                  if (isInstallable) {
+                    await install();
+                  } else {
+                    setShowIosGuide((v) => !v);
+                  }
+                }}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+              >
+                <span className="flex items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-sky-600 shrink-0" />
+                  <span>{t(lang, 'downloadIos')}</span>
+                </span>
+                <Download className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+              </button>
+
+              {/* Smart TV */}
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+              >
+                <span className="flex items-center gap-2">
+                  <Tv className="h-4 w-4 text-purple-600 shrink-0" />
+                  <span>{t(lang, 'downloadSmartTv')}</span>
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+              </a>
+
+              {/* Windows 7/8/10/11 (x86 & x64) */}
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+              >
+                <span className="flex items-center gap-2">
+                  <Monitor className="h-4 w-4 text-blue-600 shrink-0" />
+                  <span>{t(lang, 'downloadWindows')}</span>
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+              </a>
+
+              {/* Linux (x86 & x64) */}
+              <a
+                href={RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+              >
+                <span className="flex items-center gap-2">
+                  <Monitor className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>{t(lang, 'downloadLinux')}</span>
+                </span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+              </a>
+
+              {/* Direct Web Browser */}
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(webUrl);
+                  setCopiedUrl(true);
+                  setTimeout(() => setCopiedUrl(false), 2000);
+                }}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+              >
+                <span className="flex items-center gap-2">
+                  <Globe className="h-4 w-4 text-[#C88A2E] shrink-0" />
+                  <span>{t(lang, 'downloadWeb')}</span>
+                </span>
+                {copiedUrl ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+                )}
+              </button>
+            </div>
+
+            {showIosGuide && (
+              <div className="rounded-xl border border-sky-300 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200">
+                {lang === 'ar'
+                  ? 'لتثبيت التطبيق على iPhone / iPad: افتح الرابط في متصفح Safari ثم اضغط زر المشاركة (Share) واختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).'
+                  : 'To install on iPhone / iPad: open this link in Safari, tap Share, then select "Add to Home Screen".'}
+              </div>
+            )}
+          </div>
+
+          {/* 2. Educational Tutorials & 3. Contact Us (WhatsApp) */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {/* Tutorials */}
+            <div className="space-y-2.5 rounded-2xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-4 dark:bg-[#140B0E]">
+              <h5 className="flex items-center gap-2 text-sm font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                <PlayCircle className="h-4 w-4 text-[#C88A2E]" />
+                {t(lang, 'tutorialsTitle')}
+              </h5>
+              <div className="flex flex-col gap-2">
+                <a
+                  href="https://www.youtube.com/@TechHolool"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700"
+                >
+                  <span>{lang === 'ar' ? 'شروحات يوتيوب (YouTube)' : 'YouTube Tutorials'} (@TechHolool)</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href="https://www.tiktok.com/@techholool"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between rounded-xl bg-neutral-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-black"
+                >
+                  <span>{lang === 'ar' ? 'فيديوهات تيك توك (TikTok)' : 'TikTok Tutorials'} (@techholool)</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+
+            {/* Direct Contact Us via WhatsApp */}
+            <div className="space-y-2.5 rounded-2xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-4 dark:bg-[#140B0E]">
+              <h5 className="flex items-center gap-2 text-sm font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                <MessageCircle className="h-4 w-4 text-emerald-600" />
+                {t(lang, 'contactUsTitle')}
+              </h5>
+              <div className="flex flex-col gap-2">
+                <a
+                  href="https://wa.me/967774401339"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-tabular flex items-center justify-between rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <span>WhatsApp: +967 774 401 339</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+                <a
+                  href="https://wa.me/967738485553"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-tabular flex items-center justify-between rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800"
+                >
+                  <span>WhatsApp: +967 738 485 553</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
             </div>
           </div>
 

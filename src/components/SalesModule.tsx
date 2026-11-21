@@ -1,5 +1,16 @@
-import React, { useState } from 'react';
-import { Edit3, Lock, Plus, Printer, Search, ShoppingBag, Trash2, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Camera,
+  Edit3,
+  Lock,
+  Plus,
+  Printer,
+  ScanBarcode,
+  Search,
+  ShoppingBag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   CurrencyCode,
   Invoice,
@@ -14,12 +25,14 @@ import {
 import { t } from '../i18n/translations';
 import { ALL_CURRENCIES } from '../db/storage';
 import { formatAmount, generateId } from '../utils/formatters';
+import { BarcodeCameraModal } from './BarcodeCameraModal';
 import { PrintPreviewModal } from './DocumentHeaderFooter';
 import { QuickPartyModal, QuickVaultModal } from './QuickModals';
 
 interface SalesModuleProps {
   state: MizanDatabaseState;
   lang: Language;
+  mode?: 'sale' | 'purchase';
   onSaveInvoice: (invoice: Invoice) => void;
   onUpdateInvoice: (invoice: Invoice) => void;
   onDeleteInvoice: (id: string) => void;
@@ -30,6 +43,7 @@ interface SalesModuleProps {
 export const SalesModule: React.FC<SalesModuleProps> = ({
   state,
   lang,
+  mode = 'sale',
   onSaveInvoice,
   onUpdateInvoice,
   onDeleteInvoice,
@@ -37,12 +51,13 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
   onAddVault,
 }) => {
   const isAdmin = state.settings.userRole === 'Admin';
+  const defaultKind: InvoiceKind = mode === 'purchase' ? 'purchase' : 'sale';
 
   const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
   const [editingInvoiceNo, setEditingInvoiceNo] = useState<string | null>(null);
   const [editingInvoiceDate, setEditingInvoiceDate] = useState<string | null>(null);
 
-  const [kind, setKind] = useState<InvoiceKind>('sale');
+  const [kind, setKind] = useState<InvoiceKind>(defaultKind);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [currency, setCurrency] = useState<CurrencyCode>(
     state.settings.defaultCurrency || 'YER'
@@ -58,16 +73,31 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
   const [linePrice, setLinePrice] = useState('');
   const [lineDiscount, setLineDiscount] = useState('0');
 
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeFeedback, setBarcodeFeedback] = useState('');
+  const [showCameraScanner, setShowCameraScanner] = useState(false);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [showQuickParty, setShowQuickParty] = useState(false);
   const [showQuickVault, setShowQuickVault] = useState(false);
 
+  useEffect(() => {
+    setEditingInvoiceId(null);
+    setEditingInvoiceNo(null);
+    setEditingInvoiceDate(null);
+    setKind(mode === 'purchase' ? 'purchase' : 'sale');
+    setLines([]);
+    setPartyId('none');
+    setNotes('');
+    setPaidAmountInput('');
+  }, [mode]);
+
   const resetForm = () => {
     setEditingInvoiceId(null);
     setEditingInvoiceNo(null);
     setEditingInvoiceDate(null);
-    setKind('sale');
+    setKind(defaultKind);
     setPaymentMethod('cash');
     setCurrency(state.settings.defaultCurrency || 'YER');
     setVaultId('vault-main');
@@ -75,6 +105,54 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     setLines([]);
     setNotes('');
     setPaidAmountInput('');
+  };
+
+  const handleBarcodeLookup = (rawCode: string) => {
+    const clean = rawCode.trim().toLowerCase();
+    if (!clean) return;
+    const found = state.inventory.find(
+      (it) =>
+        it.barcode.toLowerCase() === clean ||
+        it.sku.toLowerCase() === clean ||
+        it.name.toLowerCase() === clean
+    );
+    if (!found) {
+      setBarcodeFeedback(t(lang, 'barcodeNotFound'));
+      setTimeout(() => setBarcodeFeedback(''), 2500);
+      return;
+    }
+    setBarcodeFeedback('');
+    setBarcodeInput('');
+    const unitPrice =
+      kind === 'purchase' || kind === 'purchase_return' ? found.costPrice : found.salePrice;
+
+    setLines((prev) => {
+      const idx = prev.findIndex((l) => l.itemId === found.id && l.unitPrice === unitPrice);
+      if (idx >= 0) {
+        return prev.map((l, i) =>
+          i === idx
+            ? {
+                ...l,
+                quantity: l.quantity + 1,
+                lineTotal: Math.max(0, (l.quantity + 1) * l.unitPrice - l.discount),
+              }
+            : l
+        );
+      }
+      return [
+        ...prev,
+        {
+          itemId: found.id,
+          itemName: found.name,
+          kind: found.kind,
+          quantity: 1,
+          unitPrice,
+          costPrice: found.costPrice,
+          discount: 0,
+          lineTotal: unitPrice,
+        },
+      ];
+    });
   };
 
   const handleStartEdit = (inv: Invoice) => {
@@ -212,7 +290,13 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     }
   };
 
-  const filteredInvoices = state.invoices.filter((inv) => {
+  const modeInvoices = state.invoices.filter((inv) =>
+    mode === 'purchase'
+      ? inv.kind === 'purchase' || inv.kind === 'purchase_return'
+      : inv.kind !== 'purchase' && inv.kind !== 'purchase_return'
+  );
+
+  const filteredInvoices = modeInvoices.filter((inv) => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -220,6 +304,17 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
       inv.partyName.toLowerCase().includes(q) ||
       inv.notes.toLowerCase().includes(q)
     );
+  });
+
+  const sortedParties = [...state.parties].sort((a, b) => {
+    if (mode === 'purchase') {
+      if (a.category === 'supplier' && b.category !== 'supplier') return -1;
+      if (a.category !== 'supplier' && b.category === 'supplier') return 1;
+    } else {
+      if (a.category === 'customer' && b.category !== 'customer') return -1;
+      if (a.category !== 'customer' && b.category === 'customer') return 1;
+    }
+    return 0;
   });
 
   return (
@@ -234,7 +329,9 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
             <h2 className="text-lg font-bold text-[#5C1120] dark:text-[#F7E3B5]">
               {editingInvoiceId
                 ? `${t(lang, 'edit')}: ${editingInvoiceNo}`
-                : t(lang, 'newInvoice')}
+                : mode === 'purchase'
+                ? t(lang, 'tabPurchasesFull')
+                : t(lang, 'tabSalesFull')}
             </h2>
           </div>
           {editingInvoiceId && (
@@ -336,8 +433,16 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
               onChange={(e) => setPartyId(e.target.value)}
               className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
             >
-              <option value="none">{lang === 'ar' ? 'نقدي مباشر' : 'Walk-in'}</option>
-              {state.parties.map((p) => (
+              <option value="none">
+                {mode === 'purchase'
+                  ? lang === 'ar'
+                    ? 'مورد نقدي مباشر'
+                    : 'Direct Cash Supplier'
+                  : lang === 'ar'
+                  ? 'نقدي مباشر'
+                  : 'Walk-in'}
+              </option>
+              {sortedParties.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -346,8 +451,45 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
           </div>
         </div>
 
-        {/* Add Line Item Row */}
+        {/* Add Line Item Row + Fast Barcode & Camera Scanner */}
         <div className="mt-4 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]">
+          <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-[#C88A2E]/15 pb-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <ScanBarcode className="pointer-events-none absolute top-2.5 start-3 h-4 w-4 text-[#C88A2E]" />
+              <input
+                type="text"
+                value={barcodeInput}
+                onChange={(e) => setBarcodeInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleBarcodeLookup(barcodeInput);
+                  }
+                }}
+                placeholder={t(lang, 'fastBarcodePlaceholder')}
+                className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-white py-2 ps-9 pe-3 text-xs dark:bg-[#1D1014]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => handleBarcodeLookup(barcodeInput)}
+              className="rounded-lg border border-[#C88A2E]/40 bg-white px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:bg-[#1D1014] dark:text-[#F7E3B5] whitespace-nowrap shrink-0"
+            >
+              {t(lang, 'add')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCameraScanner(true)}
+              className="flex items-center gap-1.5 rounded-lg bg-[#E5A93C] px-3.5 py-2 text-xs font-bold text-[#4A0C18] hover:bg-[#F7E3B5] whitespace-nowrap shrink-0"
+            >
+              <Camera className="h-4 w-4" />
+              {t(lang, 'scanBarcodeCamera')}
+            </button>
+            {barcodeFeedback && (
+              <span className="text-xs font-semibold text-red-600">{barcodeFeedback}</span>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-6">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-[11px] font-semibold">{t(lang, 'itemName')}</label>
@@ -617,6 +759,36 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
         title={printInvoice ? kindLabel(printInvoice.kind) : ''}
         docNumber={printInvoice?.invoiceNo}
         docDate={printInvoice?.date}
+        targetPhone={
+          printInvoice
+            ? state.parties.find((p) => p.id === printInvoice.partyId)?.phone || ''
+            : ''
+        }
+        shareSummary={
+          printInvoice
+            ? `${
+                state.businessIdentity.businessName.trim() ||
+                (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft')
+              }\n${kindLabel(printInvoice.kind)} #${printInvoice.invoiceNo}\n${t(
+                lang,
+                'selectParty'
+              )}: ${printInvoice.partyName}\n${printInvoice.lines
+                .map(
+                  (l) =>
+                    `• ${l.itemName} (${l.quantity} × ${formatAmount(l.unitPrice)}) = ${formatAmount(
+                      l.lineTotal,
+                      printInvoice.currency
+                    )}`
+                )
+                .join('\n')}\n${t(lang, 'grandTotal')}: ${formatAmount(
+                printInvoice.grandTotal,
+                printInvoice.currency
+              )} | ${t(lang, 'paidAmount')}: ${formatAmount(
+                printInvoice.paidAmount,
+                printInvoice.currency
+              )}`
+            : ''
+        }
       >
         {printInvoice && (
           <div className="space-y-4 text-xs">
@@ -690,11 +862,22 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
         )}
       </PrintPreviewModal>
 
+      <BarcodeCameraModal
+        open={showCameraScanner}
+        onClose={() => setShowCameraScanner(false)}
+        lang={lang}
+        onDetected={handleBarcodeLookup}
+      />
+
       <QuickPartyModal
         open={showQuickParty}
         onClose={() => setShowQuickParty(false)}
         lang={lang}
-        defaultCategory={kind === 'purchase' || kind === 'purchase_return' ? 'supplier' : 'customer'}
+        defaultCategory={
+          mode === 'purchase' || kind === 'purchase' || kind === 'purchase_return'
+            ? 'supplier'
+            : 'customer'
+        }
         onCreate={(p) => {
           onAddParty(p);
           setPartyId(p.id);

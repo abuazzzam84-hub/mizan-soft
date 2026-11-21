@@ -124,6 +124,7 @@ interface QuickVaultModalProps {
   open: boolean;
   onClose: () => void;
   lang: Language;
+  initialVault?: VaultChannel | null;
   onCreate: (vault: VaultChannel) => void;
 }
 
@@ -131,11 +132,30 @@ export const QuickVaultModal: React.FC<QuickVaultModalProps> = ({
   open,
   onClose,
   lang,
+  initialVault = null,
   onCreate,
 }) => {
   const [nameAr, setNameAr] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [type, setType] = useState<VaultChannelType>('sub_vault');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (initialVault) {
+      setNameAr(initialVault.nameAr);
+      setNameEn(initialVault.nameEn);
+      setType(initialVault.type);
+      setAccountNumber(initialVault.accountNumber || '');
+      setNotes(initialVault.notes || '');
+    } else {
+      setNameAr('');
+      setNameEn('');
+      setType('sub_vault');
+      setAccountNumber('');
+      setNotes('');
+    }
+  }, [initialVault, open]);
 
   if (!open) return null;
 
@@ -143,15 +163,20 @@ export const QuickVaultModal: React.FC<QuickVaultModalProps> = ({
     e.preventDefault();
     if (!nameAr.trim() && !nameEn.trim()) return;
     onCreate({
-      id: generateId('vault'),
+      id: initialVault?.id || generateId('vault'),
       nameAr: nameAr.trim() || nameEn.trim(),
       nameEn: nameEn.trim() || nameAr.trim(),
       type,
-      openingBalances: zeroBalances(),
-      balances: zeroBalances(),
+      accountNumber: accountNumber.trim() || undefined,
+      notes: notes.trim() || undefined,
+      isDefault: initialVault?.isDefault,
+      openingBalances: initialVault?.openingBalances || zeroBalances(),
+      balances: initialVault?.balances || zeroBalances(),
     });
     setNameAr('');
     setNameEn('');
+    setAccountNumber('');
+    setNotes('');
     onClose();
   };
 
@@ -163,7 +188,7 @@ export const QuickVaultModal: React.FC<QuickVaultModalProps> = ({
       >
         <div className="flex items-center justify-between border-b border-[#C88A2E]/20 pb-3">
           <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-            {t(lang, 'addVaultTitle')}
+            {initialVault ? t(lang, 'editVaultTitle') : t(lang, 'addVaultTitle')}
           </h3>
           <button type="button" onClick={onClose} className="p-1 text-neutral-500 hover:text-neutral-800">
             <X className="h-5 w-5" />
@@ -180,23 +205,27 @@ export const QuickVaultModal: React.FC<QuickVaultModalProps> = ({
               onChange={(e) => setType(e.target.value as VaultChannelType)}
               className="w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-sm dark:bg-[#140B0E]"
             >
-              <option value="sub_vault">{t(lang, 'typeSubVault')}</option>
-              <option value="bank">{t(lang, 'typeBank')}</option>
-              <option value="wallet">{t(lang, 'typeWallet')}</option>
-              <option value="exchange">{t(lang, 'typeExchange')}</option>
               <option value="main_vault">{t(lang, 'typeMainVault')}</option>
+              <option value="sub_vault">{t(lang, 'typeRegularVault')}</option>
+              <option value="bank">{t(lang, 'typeBankOrExchange')}</option>
+              <option value="exchange">{t(lang, 'typeExchange')}</option>
+              <option value="wallet">{t(lang, 'typeWallet')}</option>
             </select>
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
-              {lang === 'ar' ? 'الاسم بالعربية' : 'Arabic Name'}
+              {lang === 'ar' ? 'الاسم بالعربية *' : 'Arabic Name *'}
             </label>
             <input
               type="text"
               required
               value={nameAr}
               onChange={(e) => setNameAr(e.target.value)}
-              placeholder={lang === 'ar' ? 'مثال: محفظة جوالي / بنك التضامن' : 'e.g. محفظة جوالي'}
+              placeholder={
+                lang === 'ar'
+                  ? 'مثال: شركة المشقاص للصرافة - حساب 1'
+                  : 'e.g. Al-Mishqas Exchange - Account 1'
+              }
               className="w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-sm dark:bg-[#140B0E]"
             />
           </div>
@@ -208,7 +237,31 @@ export const QuickVaultModal: React.FC<QuickVaultModalProps> = ({
               type="text"
               value={nameEn}
               onChange={(e) => setNameEn(e.target.value)}
-              placeholder="e.g. Jawali Wallet / Tadhamon Bank"
+              placeholder="e.g. Al-Mishqas Exchange - Account 1"
+              className="w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-sm dark:bg-[#140B0E]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+              {t(lang, 'accountNumberLabel')}
+            </label>
+            <input
+              type="text"
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              placeholder={lang === 'ar' ? 'رقم الحساب / رقم المحفظة...' : 'Account # / IBAN...'}
+              className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-sm dark:bg-[#140B0E]"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+              {t(lang, 'vaultNotesLabel')}
+            </label>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder={lang === 'ar' ? 'ملاحظات إضافية...' : 'Optional notes...'}
               className="w-full rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-sm dark:bg-[#140B0E]"
             />
           </div>
@@ -227,7 +280,7 @@ export const QuickVaultModal: React.FC<QuickVaultModalProps> = ({
             className="flex items-center gap-1.5 rounded-lg bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
           >
             <Plus className="h-4 w-4" />
-            {t(lang, 'add')}
+            {initialVault ? t(lang, 'save') : t(lang, 'add')}
           </button>
         </div>
       </form>

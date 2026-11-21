@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { FileBarChart2, FileSpreadsheet, Printer } from 'lucide-react';
 import {
   CurrencyCode,
@@ -9,6 +9,7 @@ import { t } from '../i18n/translations';
 import { ALL_CURRENCIES } from '../db/storage';
 import { exportToExcel, formatAmount } from '../utils/formatters';
 import { PrintPreviewModal } from './DocumentHeaderFooter';
+import { DocumentShareBar } from './DocumentShareBar';
 
 type ReportId =
   | 'inv_stocktake'
@@ -32,6 +33,7 @@ export const ReportsCenterModule: React.FC<ReportsCenterProps> = ({ state, lang 
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const reportContainerRef = useRef<HTMLDivElement | null>(null);
 
   const inDateRange = (dateStr: string) => {
     if (fromDate && dateStr < fromDate) return false;
@@ -387,6 +389,11 @@ export const ReportsCenterModule: React.FC<ReportsCenterProps> = ({ state, lang 
               }
             }
           }
+          for (const dv of state.damageVouchers || []) {
+            if (dv.currency === curr && inDateRange(dv.date)) {
+              costAndExp += dv.totalCost;
+            }
+          }
           const net = revenue - costAndExp;
           rows.push([
             curr,
@@ -522,7 +529,7 @@ export const ReportsCenterModule: React.FC<ReportsCenterProps> = ({ state, lang 
         {reportData.rows.length === 0 ? (
           <div className="py-10 text-center text-sm text-neutral-500">{t(lang, 'noDataYet')}</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div ref={reportContainerRef} className="overflow-x-auto bg-white dark:bg-[#1D1014] rounded-xl p-1">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#C88A2E]/30 text-neutral-500">
@@ -547,6 +554,19 @@ export const ReportsCenterModule: React.FC<ReportsCenterProps> = ({ state, lang 
             </table>
           </div>
         )}
+
+        <div className="mt-4">
+          <DocumentShareBar
+            lang={lang}
+            identity={state.businessIdentity}
+            title={activeTitle}
+            fileName={`MizanSoft_${selectedReport}_${new Date().toISOString().slice(0, 10)}`}
+            docDate={new Date().toISOString().slice(0, 10)}
+            shareMessage={`${activeTitle}\n${lang === 'ar' ? 'عدد السجلات' : 'Rows'}: ${reportData.rows.length}`}
+            getPrintElement={() => reportContainerRef.current}
+            onPrintPdf={() => setShowPrintModal(true)}
+          />
+        </div>
       </div>
 
       {/* Print PDF Modal with Shop Logo, Stamp & Signature */}

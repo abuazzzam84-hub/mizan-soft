@@ -30,6 +30,7 @@ interface VaultsManagerProps {
   state: MizanDatabaseState;
   lang: Language;
   onAddVault: (v: VaultChannel) => void;
+  onUpdateVault: (v: VaultChannel) => void;
   onUpdateVaultOpening: (vaultId: string, currency: CurrencyCode, val: number) => void;
   onDeleteVault: (id: string) => void;
 }
@@ -38,10 +39,12 @@ export const VaultsManager: React.FC<VaultsManagerProps> = ({
   state,
   lang,
   onAddVault,
+  onUpdateVault,
   onUpdateVaultOpening,
   onDeleteVault,
 }) => {
   const [showAdd, setShowAdd] = useState(false);
+  const [editingVaultMeta, setEditingVaultMeta] = useState<VaultChannel | null>(null);
   const [editing, setEditing] = useState<{
     vaultId: string;
     name: string;
@@ -56,9 +59,9 @@ export const VaultsManager: React.FC<VaultsManagerProps> = ({
       case 'main_vault':
         return t(lang, 'typeMainVault');
       case 'sub_vault':
-        return t(lang, 'typeSubVault');
+        return t(lang, 'typeRegularVault');
       case 'bank':
-        return t(lang, 'typeBank');
+        return t(lang, 'typeBankOrExchange');
       case 'wallet':
         return t(lang, 'typeWallet');
       case 'exchange':
@@ -77,8 +80,8 @@ export const VaultsManager: React.FC<VaultsManagerProps> = ({
             </h2>
             <p className="text-xs text-neutral-500">
               {lang === 'ar'
-                ? 'إدارة الصندوق الرئيسي، الصناديق الفرعية، البنوك، المحافظ، وشركات الصرافة.'
-                : 'Manage Main Vault, Sub-Vaults, Banks, Wallets, and Exchange Companies.'}
+                ? 'إدارة الصندوق الرئيسي، الصناديق العادية، البنوك وشركات الصرافة — مع دعم تعدد الحسابات لنفس البنك أو الصرافة.'
+                : 'Manage Main Vault, Regular Vaults, Banks & Exchange Companies — supports multiple accounts per bank/exchange.'}
             </p>
           </div>
         </div>
@@ -100,21 +103,40 @@ export const VaultsManager: React.FC<VaultsManagerProps> = ({
             className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]"
           >
             <div className="flex items-start justify-between gap-2 border-b border-[#C88A2E]/20 pb-3">
-              <div>
+              <div className="min-w-0">
                 <h3 className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
                   {lang === 'ar' ? v.nameAr : v.nameEn}
                 </h3>
                 <div className="text-[11px] text-neutral-500">{vaultTypeLabel(v.type)}</div>
+                {v.accountNumber && (
+                  <div className="font-tabular mt-1 text-[11px] font-semibold text-[#C88A2E]">
+                    {t(lang, 'accountNumberLabel')}: {v.accountNumber}
+                  </div>
+                )}
+                {v.notes && (
+                  <div className="mt-0.5 text-[11px] text-neutral-500 truncate">{v.notes}</div>
+                )}
               </div>
-              {!v.isDefault && isAdmin && (
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => onDeleteVault(v.id)}
-                  className="rounded-lg p-1 text-red-600 hover:bg-red-50"
+                  onClick={() => setEditingVaultMeta(v)}
+                  title={t(lang, 'edit')}
+                  className="flex items-center gap-1 rounded-lg border border-[#C88A2E]/35 px-2 py-1 text-[11px] font-bold text-[#5C1120] hover:bg-[#F7E3B5]/35 dark:text-[#F7E3B5]"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Edit3 className="h-3 w-3" />
+                  {t(lang, 'edit')}
                 </button>
-              )}
+                {!v.isDefault && isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteVault(v.id)}
+                    className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mt-3 space-y-2 text-xs">
@@ -213,6 +235,17 @@ export const VaultsManager: React.FC<VaultsManagerProps> = ({
         onClose={() => setShowAdd(false)}
         lang={lang}
         onCreate={onAddVault}
+      />
+
+      <QuickVaultModal
+        open={!!editingVaultMeta}
+        initialVault={editingVaultMeta}
+        onClose={() => setEditingVaultMeta(null)}
+        lang={lang}
+        onCreate={(updated) => {
+          onUpdateVault(updated);
+          setEditingVaultMeta(null);
+        }}
       />
     </div>
   );

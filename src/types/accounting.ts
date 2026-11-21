@@ -4,15 +4,16 @@ export type ThemeMode = 'light' | 'dark';
 export type UserRole = 'Admin' | 'Staff';
 export type PrintPaperFormat = 'A4' | '80mm' | '58mm';
 
-export type MainTab = 'home' | 'maintenance' | 'sales' | 'inventory' | 'accounting';
+export type MainTab = 'home' | 'maintenance' | 'sales' | 'purchases' | 'inventory' | 'accounting';
 export type AccountingSubTab =
   | 'vaults'
   | 'vouchers'
   | 'remittances'
+  | 'statement'
   | 'reports'
   | 'parties'
   | 'settings';
-export type InventorySubTab = 'items' | 'stocktake';
+export type InventorySubTab = 'items' | 'stocktake' | 'damage';
 export type VoucherType = 'receipt' | 'payment' | 'journal';
 
 export type PartyCategory =
@@ -45,6 +46,8 @@ export interface VaultChannel {
   nameAr: string;
   nameEn: string;
   type: VaultChannelType;
+  accountNumber?: string;
+  notes?: string;
   isDefault?: boolean;
   openingBalances: CurrencyBalances;
   balances: CurrencyBalances;
@@ -115,6 +118,24 @@ export interface StocktakeRecord {
   notes: string;
   lines: StocktakeLine[];
   totalVarianceItems: number;
+}
+
+export interface DamageVoucher {
+  id: string;
+  voucherNo: string;
+  date: string;
+  itemId: string;
+  itemName: string;
+  sku: string;
+  quantity: number;
+  unitCost: number;
+  totalCost: number;
+  currency: CurrencyCode;
+  reason: string;
+  damageAccountId: string;
+  damageAccountName: string;
+  createdBy: string;
+  createdAt: string;
 }
 
 export type VoucherClassification = 'cash' | 'balances' | 'receivables_payables';
@@ -265,6 +286,7 @@ export interface MizanDatabaseState {
   parties: Party[];
   inventory: InventoryItem[];
   stocktakes: StocktakeRecord[];
+  damageVouchers: DamageVoucher[];
   vouchers: Voucher[];
   remittances: Remittance[];
   invoices: Invoice[];

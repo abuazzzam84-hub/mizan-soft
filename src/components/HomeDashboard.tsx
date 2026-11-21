@@ -9,10 +9,13 @@ import {
   ClipboardCheck,
   Edit3,
   FileBarChart2,
+  FileText,
   HandCoins,
+  PackageX,
   Receipt,
   Settings,
   ShoppingBag,
+  ShoppingCart,
   Smartphone,
   Users,
   Wallet,
@@ -24,6 +27,7 @@ import {
 import {
   AccountingSubTab,
   CurrencyCode,
+  InventorySubTab,
   Language,
   MainTab,
   MizanDatabaseState,
@@ -40,6 +44,7 @@ interface HomeDashboardProps {
   onEditOpeningBalance: (currency: CurrencyCode, newAmount: number) => void;
   onNavigateTab: (tab: MainTab) => void;
   onOpenAccountingSub: (sub: AccountingSubTab, partyCat?: PartyCategory) => void;
+  onOpenInventorySub?: (sub: InventorySubTab) => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
@@ -49,6 +54,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onEditOpeningBalance,
   onNavigateTab,
   onOpenAccountingSub,
+  onOpenInventorySub,
 }) => {
   const [editingCurrency, setEditingCurrency] = useState<CurrencyCode | null>(null);
   const [inputValue, setInputValue] = useState<string>('0');
@@ -287,13 +293,50 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      {/* Quick Operational Shortcuts */}
+      {/* Quick Operational Shortcuts & Independent Account Statement Card */}
       <section className="space-y-3">
         <h2 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
           {t(lang, 'quickLaunchTitle')}
         </h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+
+        {/* Featured Independent Account Statement Center Card */}
+        <button
+          type="button"
+          onClick={() => onOpenAccountingSub('statement')}
+          className="flex w-full flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-[#C88A2E]/60 bg-gradient-to-r from-[#F7E3B5]/35 via-white to-[#F7E3B5]/20 p-4 text-start shadow-xs hover:border-[#5C1120] transition-colors dark:from-[#2B171D] dark:via-[#1D1014] dark:to-[#2B171D]"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#5C1120] text-[#F7E3B5] shrink-0">
+              <FileText className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="text-base font-extrabold text-[#5C1120] dark:text-[#F7E3B5]">
+                {t(lang, 'subStatement')}
+              </div>
+              <div className="text-xs text-neutral-600 dark:text-neutral-300">
+                {lang === 'ar'
+                  ? 'بحث واستعراض كشف حساب عادي أو تفصيلي تحليلي لأي عميل، مورد، صندوق، بنك، أو صرافة'
+                  : 'Search Normal or Analytical Account Statement for any Customer, Supplier, Vault, Bank, or Exchange'}
+              </div>
+            </div>
+          </div>
+          <span className="rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] whitespace-nowrap shrink-0">
+            {lang === 'ar' ? 'فتح' : 'Open'}
+          </span>
+        </button>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 lg:grid-cols-5">
           {[
+            {
+              label: t(lang, 'tabSales'),
+              icon: <ShoppingBag className="h-4 w-4" />,
+              onClick: () => onNavigateTab('sales'),
+            },
+            {
+              label: t(lang, 'tabPurchasesFull'),
+              icon: <ShoppingCart className="h-4 w-4" />,
+              onClick: () => onNavigateTab('purchases'),
+            },
             {
               label: t(lang, 'voucherReceipt'),
               icon: <ArrowDownLeft className="h-4 w-4" />,
@@ -315,11 +358,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               onClick: () => onOpenAccountingSub('remittances'),
             },
             {
-              label: t(lang, 'tabSales'),
-              icon: <ShoppingBag className="h-4 w-4" />,
-              onClick: () => onNavigateTab('sales'),
-            },
-            {
               label: t(lang, 'tabMaintenance'),
               icon: <Wrench className="h-4 w-4" />,
               onClick: () => onNavigateTab('maintenance'),
@@ -327,7 +365,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             {
               label: t(lang, 'subStocktake'),
               icon: <ClipboardCheck className="h-4 w-4" />,
-              onClick: () => onNavigateTab('inventory'),
+              onClick: () =>
+                onOpenInventorySub ? onOpenInventorySub('stocktake') : onNavigateTab('inventory'),
+            },
+            {
+              label: t(lang, 'subDamageVoucher'),
+              icon: <PackageX className="h-4 w-4" />,
+              onClick: () =>
+                onOpenInventorySub ? onOpenInventorySub('damage') : onNavigateTab('inventory'),
             },
             {
               label: t(lang, 'subReports'),
