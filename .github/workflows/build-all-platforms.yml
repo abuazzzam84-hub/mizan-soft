@@ -37,13 +37,51 @@ jobs:
           java-version: '21'
       - run: npm install --legacy-peer-deps
       - run: npm run build
-      - name: Install Capacitor & Generate Android Project
+      - name: Install Capacitor & Generate Android Project + Official Launcher Icons
         run: |
           npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Mizan Soft" "com.mizansoft.accounting" --web-dir=dist || true
           npx cap add android || true
-          mkdir -p android/app/src/main/res/drawable
-          cp public/pwa-512x512.png android/app/src/main/res/drawable/ic_launcher_custom.png || true
+
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
+
+          RES_DIR="android/app/src/main/res"
+          rm -f "$RES_DIR"/drawable*/ic_launcher_foreground.xml "$RES_DIR"/drawable*/ic_launcher_background.xml "$RES_DIR"/mipmap-anydpi*/ic_launcher*.xml
+          mkdir -p "$RES_DIR/values" "$RES_DIR/mipmap-anydpi-v26"
+
+          cat << 'EOF' > "$RES_DIR/values/ic_launcher_background.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#5C1120</color>
+          </resources>
+          EOF
+
+          cat << 'EOF' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+          cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+          for spec in "mdpi:48:108" "hdpi:72:162" "xhdpi:96:216" "xxhdpi:144:324" "xxxhdpi:192:432"; do
+            IFS=":" read -r DENSITY ICON_SZ FG_SZ <<< "$spec"
+            mkdir -p "$RES_DIR/mipmap-${DENSITY}"
+            convert public/pwa-512x512.png -resize "${ICON_SZ}x${ICON_SZ}" "PNG32:${RES_DIR}/mipmap-${DENSITY}/ic_launcher.png"
+            convert public/pwa-maskable-512x512.png -resize "${ICON_SZ}x${ICON_SZ}" \
+              \( -size "${ICON_SZ}x${ICON_SZ}" xc:none -fill white -draw "circle $((ICON_SZ/2)),$((ICON_SZ/2)) $((ICON_SZ/2)),0" \) \
+              -compose DstIn -composite "PNG32:${RES_DIR}/mipmap-${DENSITY}/ic_launcher_round.png"
+            convert public/android-foreground.png -resize "${FG_SZ}x${FG_SZ}" "PNG32:${RES_DIR}/mipmap-${DENSITY}/ic_launcher_foreground.png"
+          done
+
+          find "$RES_DIR" -name "splash.png" -exec sh -c '
+            for f in "$@"; do
+              DIM=$(identify -format "%wx%h" "$f" 2>/dev/null || echo "1080x1920")
+              convert -size "$DIM" xc:"#5C1120" \( public/android-foreground.png -resize 260x260 \) -gravity center -composite "$f"
+            done
+          ' sh {} +
+
           npx cap sync android
       - name: Build & Sign Release APK & AAB
         run: |

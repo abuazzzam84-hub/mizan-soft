@@ -2,22 +2,32 @@
   <defs>
     <linearGradient id="maroonBg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#7A1629" />
+      <stop offset="55%" stop-color="#5C1120" />
       <stop offset="100%" stop-color="#4A0C18" />
     </linearGradient>
     <linearGradient id="honeyGold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F7E3B5" />
-      <stop offset="50%" stop-color="#E5A93C" />
+      <stop offset="0%" stop-color="#FBF0D4" />
+      <stop offset="45%" stop-color="#E5A93C" />
       <stop offset="100%" stop-color="#C88A2E" />
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="108" fill="url(#maroonBg)" />
-  <rect x="24" y="24" width="464" height="464" rx="88" fill="none" stroke="url(#honeyGold)" stroke-width="6" stroke-opacity="0.55" />
-  <g transform="translate(256 266)" fill="none" stroke="url(#honeyGold)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="0" y1="-126" x2="0" y2="112" />
-    <line x1="-88" y1="112" x2="88" y2="112" />
-    <line x1="-118" y1="-82" x2="118" y2="-82" />
-    <circle cx="0" cy="-126" r="14" fill="url(#honeyGold)" stroke="none" />
-    <path d="M-118 -82 L-152 16 A46 46 0 0 0 -84 16 Z" />
-    <path d="M118 -82 L84 16 A46 46 0 0 0 152 16 Z" />
-  </g>
+  <rect
+    x="22"
+    y="22"
+    width="468"
+    height="468"
+    rx="90"
+    fill="none"
+    stroke="url(#honeyGold)"
+    stroke-width="10"
+    stroke-opacity="0.88"
+  />
+  <!-- Architectural Luxury Gold 'M' Monogram -->
+  <path
+    d="M118 378 V134 H174 L256 266 L338 134 H394 V378 H340 V222 L272 332 H240 L172 222 V378 Z"
+    fill="url(#honeyGold)"
+  />
+  <!-- Subtle Crown Accent Dot above Center Vertex -->
+  <polygon points="256,118 270,136 256,154 242,136" fill="url(#honeyGold)" />
 </svg>
