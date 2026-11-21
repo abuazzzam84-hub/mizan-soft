@@ -6,12 +6,14 @@ app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 
 function createWindow() {
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
   const mainWindow = new BrowserWindow({
     width: 1366,
     height: 860,
     minWidth: 960,
     minHeight: 640,
     title: 'Mizan Soft — ميزان سوفت',
+    icon: path.join(__dirname, iconFile),
     backgroundColor: '#5C1120',
     autoHideMenuBar: true,
     webPreferences: {

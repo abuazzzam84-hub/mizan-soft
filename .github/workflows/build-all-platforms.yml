@@ -101,3 +101,47 @@ jobs:
           path: |
             android/app/build/outputs/apk/release/mizan-soft-release.apk
             android/app/build/outputs/bundle/release/app-release.aab
+
+  build-windows-exe:
+    name: Build Windows Desktop (.exe x86 ia32 & x64)
+    needs: build-web-pwa
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - name: Package Windows NSIS & Portable EXE (ia32 32-bit & x64 64-bit)
+        run: |
+          npm install --no-save --legacy-peer-deps electron@22.3.27 electron-builder
+          npx electron-builder --win nsis portable --x64 --ia32 --config.directories.output=release-win
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-soft-windows-x86-x64
+          path: release-win/*.exe
+
+  build-linux-desktop:
+    name: Build Linux Desktop (AppImage & .deb)
+    needs: build-web-pwa
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npm run build
+      - name: Package Linux AppImage & Deb
+        run: |
+          npm install --no-save --legacy-peer-deps electron@22.3.27 electron-builder
+          npx electron-builder --linux AppImage deb --x64 --config.directories.output=release-linux
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-soft-linux-desktop
+          path: |
+            release-linux/*.AppImage
+            release-linux/*.deb
