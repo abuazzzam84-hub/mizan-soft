@@ -26,13 +26,26 @@ function createWindow() {
   const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
   mainWindow.loadFile(indexPath);
 
-  // Open external share links (WhatsApp, Telegram, SMS) in default system browser
+  // Open external downloads & share links (GitHub Releases, WhatsApp, Telegram, SMS) in default system browser
+  const isExternalUrl = (url) =>
+    url.startsWith('https://') ||
+    url.startsWith('http://') ||
+    url.startsWith('mailto:') ||
+    url.startsWith('sms:');
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('mailto:') || url.startsWith('sms:')) {
+    if (isExternalUrl(url)) {
       shell.openExternal(url);
       return { action: 'deny' };
     }
     return { action: 'allow' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isExternalUrl(url)) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
   });
 }
 

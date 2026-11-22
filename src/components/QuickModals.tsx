@@ -22,8 +22,52 @@ import { t } from '../i18n/translations';
 import { zeroBalances } from '../db/storage';
 import { generateId } from '../utils/formatters';
 
-export const OFFICIAL_RELEASES_URL =
-  'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/latest';
+export const DIRECT_DOWNLOAD_URLS = {
+  androidApk:
+    'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/download/v1.0.0/mizan-soft-release.apk',
+  windowsExe:
+    'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/download/v1.0.0/Mizan.Soft.Setup.1.0.0.exe',
+  linuxDeb:
+    'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/download/v1.0.0/mizan-soft_1.0.0_amd64.deb',
+  linuxAppImage:
+    'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/download/v1.0.0/Mizan.Soft-1.0.0.AppImage',
+  webPwaZip:
+    'https://github.com/abuazzzam84-hub/mizan-soft-releases/releases/download/v1.0.0/mizan-soft-web-pwa-dist.zip',
+} as const;
+
+export function openExternalSystemUrl(url: string): void {
+  if (typeof window === 'undefined') return;
+  const win = window as unknown as {
+    Capacitor?: {
+      Plugins?: {
+        Browser?: {
+          open?: (opts: { url: string }) => Promise<void> | void;
+        };
+      };
+    };
+  };
+
+  const capBrowser = win.Capacitor?.Plugins?.Browser;
+  if (capBrowser && typeof capBrowser.open === 'function') {
+    void Promise.resolve(capBrowser.open({ url })).catch(() => {
+      window.open(url, '_system', 'noopener,noreferrer');
+    });
+    return;
+  }
+
+  // Electron intercepts window.open via setWindowOpenHandler -> shell.openExternal(url);
+  // Capacitor/Cordova WebView & desktop browsers use '_system' / external target.
+  const opened = window.open(url, '_system', 'noopener,noreferrer');
+  if (!opened) {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  }
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -201,56 +245,76 @@ export const PwaInstructionsModal: React.FC<{
 export const PlatformDownloadsGrid: React.FC<{ lang: Language }> = ({ lang }) => {
   const { isInstallable, install } = usePWAInstall();
   const [showPwaModal, setShowPwaModal] = useState(false);
-  const [copiedWeb, setCopiedWeb] = useState(false);
-
-  const webUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {/* Android APK */}
-        <a
-          href={OFFICIAL_RELEASES_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        {/* Android & Smart TV (APK) */}
+        <button
+          type="button"
+          onClick={() => openExternalSystemUrl(DIRECT_DOWNLOAD_URLS.androidApk)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
         >
           <span className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-emerald-600 shrink-0" />
+            <Tv className="h-4 w-4 text-emerald-600 shrink-0" />
             <span>{t(lang, 'downloadAndroid')}</span>
           </span>
           <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-        </a>
+        </button>
 
-        {/* Windows 7/8/10/11 (x86 & x64) */}
-        <a
-          href={OFFICIAL_RELEASES_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        {/* Windows Setup (.exe) */}
+        <button
+          type="button"
+          onClick={() => openExternalSystemUrl(DIRECT_DOWNLOAD_URLS.windowsExe)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
         >
           <span className="flex items-center gap-2">
             <Monitor className="h-4 w-4 text-blue-600 shrink-0" />
             <span>{t(lang, 'downloadWindows')}</span>
           </span>
           <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-        </a>
+        </button>
 
-        {/* Linux (x86 & x64) */}
-        <a
-          href={OFFICIAL_RELEASES_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        {/* Linux (.deb) */}
+        <button
+          type="button"
+          onClick={() => openExternalSystemUrl(DIRECT_DOWNLOAD_URLS.linuxDeb)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
         >
           <span className="flex items-center gap-2">
             <Monitor className="h-4 w-4 text-amber-600 shrink-0" />
             <span>{t(lang, 'downloadLinux')}</span>
           </span>
           <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-        </a>
+        </button>
 
-        {/* iPhone / iPad (iOS PWA) -> Instructions Modal */}
+        {/* Linux (AppImage) */}
+        <button
+          type="button"
+          onClick={() => openExternalSystemUrl(DIRECT_DOWNLOAD_URLS.linuxAppImage)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Monitor className="h-4 w-4 text-orange-600 shrink-0" />
+            <span>{t(lang, 'downloadLinuxAppImage')}</span>
+          </span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </button>
+
+        {/* Web PWA Package (.zip) */}
+        <button
+          type="button"
+          onClick={() => openExternalSystemUrl(DIRECT_DOWNLOAD_URLS.webPwaZip)}
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
+        >
+          <span className="flex items-center gap-2">
+            <Globe className="h-4 w-4 text-[#C88A2E] shrink-0" />
+            <span>{t(lang, 'downloadWeb')}</span>
+          </span>
+          <ExternalLink className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
+        </button>
+
+        {/* iPhone / iPad (iOS Safari PWA Instructions + Direct Link Copy) */}
         <button
           type="button"
           onClick={() => setShowPwaModal(true)}
@@ -261,48 +325,6 @@ export const PlatformDownloadsGrid: React.FC<{ lang: Language }> = ({ lang }) =>
             <span>{t(lang, 'downloadIos')}</span>
           </span>
           <Download className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-        </button>
-
-        {/* Smart TV / PWA -> Instructions Modal */}
-        <button
-          type="button"
-          onClick={() => setShowPwaModal(true)}
-          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-        >
-          <span className="flex items-center gap-2">
-            <Tv className="h-4 w-4 text-purple-600 shrink-0" />
-            <span>{t(lang, 'downloadSmartTv')}</span>
-          </span>
-          <Download className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-        </button>
-
-        {/* Direct Web Browser */}
-        <button
-          type="button"
-          onClick={() => {
-            if (webUrl) {
-              navigator.clipboard?.writeText(webUrl);
-              setCopiedWeb(true);
-              setTimeout(() => setCopiedWeb(false), 2000);
-            }
-          }}
-          className="flex items-center justify-between gap-2 rounded-xl border border-[#C88A2E]/35 bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1E1416] hover:border-[#5C1120] dark:bg-[#1D1014] dark:text-[#F8F3EC]"
-        >
-          <span className="flex items-center gap-2">
-            <Globe className="h-4 w-4 text-[#C88A2E] shrink-0" />
-            <span>
-              {copiedWeb
-                ? lang === 'ar'
-                  ? 'تم نسخ رابط الويب'
-                  : 'Web URL Copied'
-                : t(lang, 'downloadWeb')}
-            </span>
-          </span>
-          {copiedWeb ? (
-            <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-          ) : (
-            <Copy className="h-3.5 w-3.5 text-[#C88A2E] shrink-0" />
-          )}
         </button>
       </div>
 
