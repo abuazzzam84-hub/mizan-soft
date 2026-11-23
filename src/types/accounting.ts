@@ -81,6 +81,7 @@ export interface Party {
 }
 
 export type ItemKind = 'stock' | 'service';
+export type PriceTier = 'retail' | 'wholesale' | 'bulk_wholesale' | 'vip';
 
 export interface InventoryItem {
   id: string;
@@ -92,7 +93,11 @@ export interface InventoryItem {
   quantity: number;
   minStock: number;
   costPrice: number;
-  salePrice: number;
+  salePrice: number; // Mirrors retailPrice for full backward compatibility
+  retailPrice?: number;
+  wholesalePrice?: number;
+  bulkWholesalePrice?: number;
+  vipPrice?: number;
   currency: CurrencyCode;
   updatedAt: string;
 }
@@ -200,6 +205,7 @@ export interface InvoiceLine {
   quantity: number;
   unitPrice: number;
   costPrice: number;
+  priceTier?: PriceTier;
   discount: number;
   lineTotal: number;
 }
@@ -249,6 +255,7 @@ export interface MaintenanceTicket {
   currency: CurrencyCode;
   vaultId: string;
   status: MaintenanceStatus;
+  warrantyDays?: number;
   notes: string;
   createdAt: string;
   updatedAt: string;
@@ -267,6 +274,7 @@ export interface AppSettings {
   language: Language;
   theme: ThemeMode;
   userName: string;
+  username?: string;
   userRole: UserRole;
   adminPassword: string;
   defaultCurrency: CurrencyCode;
@@ -313,10 +321,11 @@ export interface LocalUserAccount {
   role: UserRole;
   displayName: string;
   phone?: string;
+  storageAccountId?: string;
   createdAt: string;
 }
 
-export type PlatformKind = 'Android' | 'Windows' | 'iOS' | 'Smart TV' | 'Web';
+export type PlatformKind = 'Android' | 'Windows' | 'Linux' | 'iOS' | 'Smart TV' | 'Web';
 export type LicenseTier = 'trial' | 'monthly' | 'yearly' | 'lifetime';
 export type LicenseStatus = 'free' | 'trial' | 'paid';
 
@@ -335,4 +344,10 @@ export interface GlobalLicenseState {
   activeLicenseKey: string | null;
   activeLicenseTier: LicenseTier | null;
   licenseExpiresAt: string | null;
+  graceNoticeEnabled?: boolean;
+  graceDeadlineDate?: string | null;
+  graceBannerMessageAr?: string;
+  graceBannerMessageEn?: string;
+  earlyBirdOfferTextAr?: string;
+  earlyBirdOfferTextEn?: string;
 }

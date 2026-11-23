@@ -19,6 +19,7 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Sun,
   UserCheck,
   Users,
@@ -93,6 +94,12 @@ import { ReportsCenterModule } from './components/ReportsCenterModule';
 import { PartiesManager, VaultsManager } from './components/VaultsAndPartiesModule';
 import { BusinessIdentitySettings } from './components/BusinessIdentitySettings';
 import { AccountStatementModule } from './components/AccountStatementModule';
+import { openExternalSystemUrl } from './components/QuickModals';
+import {
+  checkForAppUpdates,
+  launchUpdateDownload,
+  UpdateCheckResult,
+} from './utils/updates';
 
 function applyInvoiceInventoryEffect(
   inventory: InventoryItem[],
@@ -174,8 +181,11 @@ export default function App() {
     loadGlobalLicenseState()
   );
 
-  // Weekly Debt Reminder due alert banner
+  // Weekly Debt Reminder due alert banner + App Update + Grace Period banners
   const [dueReminderBanner, setDueReminderBanner] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
+  const [dismissedUpdate, setDismissedUpdate] = useState(false);
+  const [dismissedGraceBanner, setDismissedGraceBanner] = useState(false);
 
   // Hydrate account-isolated database whenever authSession changes
   useEffect(() => {
@@ -244,10 +254,30 @@ export default function App() {
             ...prev,
             paidModeEnabled: remote.paidModeEnabled,
             developerWhatsapp: remote.developerWhatsapp || prev.developerWhatsapp,
+            graceNoticeEnabled:
+              remote.graceNoticeEnabled !== undefined
+                ? remote.graceNoticeEnabled
+                : prev.graceNoticeEnabled,
+            graceDeadlineDate:
+              remote.graceDeadlineDate !== undefined
+                ? remote.graceDeadlineDate
+                : prev.graceDeadlineDate,
+            graceBannerMessageAr:
+              remote.graceBannerMessageAr || prev.graceBannerMessageAr,
+            graceBannerMessageEn:
+              remote.graceBannerMessageEn || prev.graceBannerMessageEn,
+            earlyBirdOfferTextAr:
+              remote.earlyBirdOfferTextAr || prev.earlyBirdOfferTextAr,
+            earlyBirdOfferTextEn:
+              remote.earlyBirdOfferTextEn || prev.earlyBirdOfferTextEn,
           };
           saveGlobalLicenseState(next);
           return next;
         });
+      });
+
+      checkForAppUpdates(platform).then((res) => {
+        if (res.hasUpdate) setAvailableUpdate(res);
       });
     }
   }, [isOnline, deviceId, licenseState.activeLicenseKey, licenseState.paidModeEnabled]);
@@ -703,6 +733,98 @@ export default function App() {
         </div>
       </header>
 
+      {/* Remote Update Available Banner */}
+      {availableUpdate?.hasUpdate && !dismissedUpdate && (
+        <div className="no-print border-b border-[#C88A2E]/45 bg-emerald-50 px-4 py-2 text-xs dark:bg-emerald-950/40">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+              <Download className="h-4 w-4 text-emerald-600" />
+              <span>
+                {t(lang, 'updateAvailableTitle')} (v{availableUpdate.latestVersion})
+                {availableUpdate.notesAr || availableUpdate.notesEn
+                  ? ` — ${lang === 'ar' ? availableUpdate.notesAr : availableUpdate.notesEn}`
+                  : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => launchUpdateDownload(availableUpdate.downloadUrl)}
+                className="rounded-lg bg-emerald-700 px-3 py-1 font-bold text-white hover:bg-emerald-800"
+              >
+                {t(lang, 'downloadUpdateNow')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedUpdate(true)}
+                className="p-1 text-neutral-600 dark:text-neutral-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Grace Period Advance Warning & Early-Bird VIP Packages Banner */}
+      {licenseState.graceNoticeEnabled &&
+        !licenseState.paidModeEnabled &&
+        !licenseCheck.isValidForPaidMode &&
+        !dismissedGraceBanner && (
+          <div className="no-print border-b border-[#C88A2E]/50 bg-gradient-to-r from-[#5C1120] via-[#7A1629] to-[#5C1120] px-4 py-2 text-xs text-white">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#E5A93C] shrink-0" />
+                <span className="font-bold text-[#F7E3B5]">
+                  {lang === 'ar'
+                    ? licenseState.graceBannerMessageAr
+                    : licenseState.graceBannerMessageEn}
+                </span>
+                {licenseState.graceDeadlineDate && (
+                  <span className="font-tabular rounded bg-black/25 px-2 py-0.5 text-[11px] font-bold text-[#E5A93C]">
+                    {t(lang, 'graceDeadlineLabel')}: {licenseState.graceDeadlineDate}
+                  </span>
+                )}
+                {(licenseState.earlyBirdOfferTextAr || licenseState.earlyBirdOfferTextEn) && (
+                  <span className="text-[11px] text-white/90">
+                    ·{' '}
+                    {lang === 'ar'
+                      ? licenseState.earlyBirdOfferTextAr
+                      : licenseState.earlyBirdOfferTextEn}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanPhone = (licenseState.developerWhatsapp || '967774401339').replace(
+                      /[^0-9]/g,
+                      ''
+                    );
+                    const msg = encodeURIComponent(
+                      lang === 'ar'
+                        ? `مرحباً، أرغب بالاستفادة من باقات العملاء الأوائل المميزين لتطبيق ميزان سوفت (Device ID: ${deviceId})`
+                        : `Hello, I would like to claim an Early-Bird VIP package for Mizan Soft (Device ID: ${deviceId})`
+                    );
+                    openExternalSystemUrl(`https://wa.me/${cleanPhone}?text=${msg}`);
+                  }}
+                  className="rounded-lg bg-[#E5A93C] px-3 py-1 font-bold text-[#4A0C18] hover:bg-[#F7E3B5]"
+                >
+                  {lang === 'ar' ? 'اطلب باقة VIP المبكرة' : 'Claim Early-Bird VIP'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedGraceBanner(true)}
+                  className="p-1 text-white/80 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
       {/* Scheduled Debt Reminder Banner */}
       {dueReminderBanner && (
         <div className="no-print border-b border-[#C88A2E]/40 bg-[#F7E3B5]/50 px-4 py-2.5 text-xs dark:bg-[#2B171D]">
@@ -1071,6 +1193,12 @@ export default function App() {
                   onUpdateSettings={(nextSettings: AppSettings) =>
                     commitState((prev) => ({ ...prev, settings: nextSettings }))
                   }
+                  onUpdateAuthDisplayName={(nextDisplayName: string) => {
+                    if (!authSession) return;
+                    const updatedSession = { ...authSession, displayName: nextDisplayName };
+                    saveSession(updatedSession);
+                    setAuthSession(updatedSession);
+                  }}
                   onImportItems={(importedItems: InventoryItem[]) =>
                     commitState((prev) => ({
                       ...prev,

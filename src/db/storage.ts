@@ -89,6 +89,7 @@ export function createCleanInitialState(accountId = 'default'): MizanDatabaseSta
       language: 'ar',
       theme: 'light',
       userName: 'Admin',
+      username: 'admin',
       userRole: 'Admin',
       adminPassword: '1234',
       defaultCurrency: 'YER',
@@ -322,7 +323,13 @@ function mergeWithDefaults(
     openingMainVaults: normalizeBalances(partial.openingMainVaults),
     vaults: partial.vaults && partial.vaults.length > 0 ? partial.vaults : base.vaults,
     parties: partial.parties || [],
-    inventory: partial.inventory || [],
+    inventory: (partial.inventory || []).map((it) => ({
+      ...it,
+      retailPrice: it.retailPrice ?? it.salePrice,
+      wholesalePrice: it.wholesalePrice ?? it.salePrice,
+      bulkWholesalePrice: it.bulkWholesalePrice ?? it.salePrice,
+      vipPrice: it.vipPrice ?? it.salePrice,
+    })),
     stocktakes: partial.stocktakes || [],
     damageVouchers: partial.damageVouchers || [],
     vouchers: partial.vouchers || [],
@@ -510,9 +517,28 @@ export function loadLocalAccounts(): LocalUserAccount[] {
 export function saveLocalAccount(account: LocalUserAccount): LocalUserAccount[] {
   const existing = loadLocalAccounts();
   const filtered = existing.filter(
-    (a) => a.username.toLowerCase() !== account.username.toLowerCase()
+    (a) =>
+      a.id !== account.id &&
+      a.username.toLowerCase() !== account.username.toLowerCase()
   );
   const next = [account, ...filtered];
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function updateLocalAccount(
+  id: string,
+  updates: Partial<LocalUserAccount>
+): LocalUserAccount[] {
+  const existing = loadLocalAccounts();
+  const next = existing.map((a) => (a.id === id ? { ...a, ...updates } : a));
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function deleteLocalAccount(id: string): LocalUserAccount[] {
+  const existing = loadLocalAccounts();
+  const next = existing.filter((a) => a.id !== id);
   localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
   return next;
 }
@@ -536,19 +562,30 @@ export function clearSession(): void {
 
 // Global License & Activation Cryptographic Key Utilities
 export function loadGlobalLicenseState(): GlobalLicenseState {
-  try {
-    const raw = localStorage.getItem(LICENSE_KEY);
-    if (raw) return JSON.parse(raw) as GlobalLicenseState;
-  } catch {
-    // ignore
-  }
-  return {
+  const defaults: GlobalLicenseState = {
     paidModeEnabled: false,
-    developerWhatsapp: '967770000000',
+    developerWhatsapp: '967774401339',
     activeLicenseKey: null,
     activeLicenseTier: null,
     licenseExpiresAt: null,
+    graceNoticeEnabled: false,
+    graceDeadlineDate: null,
+    graceBannerMessageAr:
+      'تنبيه هام: سيتحول التطبيق قريباً إلى نظام الاشتراكات المدفوعة — احصل على باقة العملاء الأوائل المميزين الآن بخصم خاص.',
+    graceBannerMessageEn:
+      'Advance Notice: Mizan Soft is transitioning to a paid subscription model soon — claim your Early-Bird VIP package now.',
+    earlyBirdOfferTextAr: 'خصم 50% للعملاء الأوائل المميزين (الباقة السنوية ومدى الحياة)',
+    earlyBirdOfferTextEn: '50% Early-Bird VIP Discount on Annual & Lifetime Licenses',
   };
+  try {
+    const raw = localStorage.getItem(LICENSE_KEY);
+    if (raw) {
+      return { ...defaults, ...(JSON.parse(raw) as GlobalLicenseState) };
+    }
+  } catch {
+    // ignore
+  }
+  return defaults;
 }
 
 export function saveGlobalLicenseState(next: GlobalLicenseState): void {

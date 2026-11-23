@@ -252,21 +252,32 @@ export async function reportDevicePresence(
   }
 }
 
-export async function fetchRemotePaidModeConfig(): Promise<{
+export interface RemoteLicenseConfig {
   paidModeEnabled: boolean;
   developerWhatsapp?: string;
-} | null> {
+  graceNoticeEnabled?: boolean;
+  graceDeadlineDate?: string | null;
+  graceBannerMessageAr?: string;
+  graceBannerMessageEn?: string;
+  earlyBirdOfferTextAr?: string;
+  earlyBirdOfferTextEn?: string;
+}
+
+export async function fetchRemotePaidModeConfig(): Promise<RemoteLicenseConfig | null> {
   if (!db || !navigator.onLine) return null;
   try {
     const snap = await getDoc(doc(db, 'app_config', 'global'));
     if (!snap.exists()) return null;
-    const data = snap.data() as {
-      paidModeEnabled?: boolean;
-      developerWhatsapp?: string;
-    };
+    const data = snap.data() as Partial<RemoteLicenseConfig>;
     return {
       paidModeEnabled: Boolean(data.paidModeEnabled),
       developerWhatsapp: data.developerWhatsapp,
+      graceNoticeEnabled: data.graceNoticeEnabled,
+      graceDeadlineDate: data.graceDeadlineDate ?? null,
+      graceBannerMessageAr: data.graceBannerMessageAr,
+      graceBannerMessageEn: data.graceBannerMessageEn,
+      earlyBirdOfferTextAr: data.earlyBirdOfferTextAr,
+      earlyBirdOfferTextEn: data.earlyBirdOfferTextEn,
     };
   } catch {
     return null;
@@ -275,14 +286,38 @@ export async function fetchRemotePaidModeConfig(): Promise<{
 
 export async function updateRemotePaidModeConfig(
   paidModeEnabled: boolean,
-  developerWhatsapp: string
+  developerWhatsapp: string,
+  extras?: Omit<RemoteLicenseConfig, 'paidModeEnabled' | 'developerWhatsapp'>
 ): Promise<boolean> {
   if (!db || !auth?.currentUser) return false;
   try {
-    await setDoc(doc(db, 'app_config', 'global'), {
+    const payload: Record<string, unknown> = {
       paidModeEnabled,
-      developerWhatsapp,
-    });
+      developerWhatsapp: (developerWhatsapp || '').slice(0, 32),
+    };
+    if (extras) {
+      if (typeof extras.graceNoticeEnabled === 'boolean') {
+        payload.graceNoticeEnabled = extras.graceNoticeEnabled;
+      }
+      if (extras.graceDeadlineDate !== undefined) {
+        payload.graceDeadlineDate = extras.graceDeadlineDate
+          ? String(extras.graceDeadlineDate).slice(0, 32)
+          : null;
+      }
+      if (typeof extras.graceBannerMessageAr === 'string') {
+        payload.graceBannerMessageAr = extras.graceBannerMessageAr.slice(0, 400);
+      }
+      if (typeof extras.graceBannerMessageEn === 'string') {
+        payload.graceBannerMessageEn = extras.graceBannerMessageEn.slice(0, 400);
+      }
+      if (typeof extras.earlyBirdOfferTextAr === 'string') {
+        payload.earlyBirdOfferTextAr = extras.earlyBirdOfferTextAr.slice(0, 400);
+      }
+      if (typeof extras.earlyBirdOfferTextEn === 'string') {
+        payload.earlyBirdOfferTextEn = extras.earlyBirdOfferTextEn.slice(0, 400);
+      }
+    }
+    await setDoc(doc(db, 'app_config', 'global'), payload);
     return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'app_config/global');
@@ -324,7 +359,9 @@ export function detectCurrentPlatform(): PlatformKind {
   }
   if (/android/.test(ua)) return 'Android';
   if (/iphone|ipad|ipod/.test(ua)) return 'iOS';
-  if (/windows|electron/.test(ua)) return 'Windows';
+  if (/windows|win32|win64/.test(ua)) return 'Windows';
+  if (/linux/.test(ua) && !/android/.test(ua)) return 'Linux';
+  if (/electron/.test(ua)) return 'Windows';
   return 'Web';
 }
 

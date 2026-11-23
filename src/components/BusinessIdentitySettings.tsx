@@ -5,6 +5,7 @@ import {
   Coins,
   Crop,
   Download,
+  Edit3,
   Eraser,
   Eye,
   EyeOff,
@@ -12,12 +13,14 @@ import {
   HardDrive,
   Image as ImageIcon,
   PenTool,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Sparkles,
   Stamp,
   Trash2,
   Upload,
+  UserCheck,
   UserPlus,
 } from 'lucide-react';
 import {
@@ -26,12 +29,19 @@ import {
   CurrencyCode,
   InventoryItem,
   Language,
+  LocalUserAccount,
   MizanDatabaseState,
   Party,
   UserRole,
 } from '../types/accounting';
 import { CURRENCY_META, t } from '../i18n/translations';
-import { ALL_CURRENCIES, saveLocalAccount } from '../db/storage';
+import {
+  ALL_CURRENCIES,
+  deleteLocalAccount,
+  loadLocalAccounts,
+  saveLocalAccount,
+  updateLocalAccount,
+} from '../db/storage';
 import {
   export9SheetsExcel,
   exportToExcel,
@@ -41,6 +51,13 @@ import {
   makeImageBackgroundTransparent,
   renderStampCanvasToDataUrl,
 } from '../utils/formatters';
+import {
+  APP_VERSION,
+  checkForAppUpdates,
+  launchUpdateDownload,
+  UpdateCheckResult,
+} from '../utils/updates';
+import { detectCurrentPlatform } from '../firebase/client';
 import { PrintableDocumentLayout } from './DocumentHeaderFooter';
 import { PlatformDownloadsGrid } from './QuickModals';
 
@@ -51,6 +68,7 @@ interface BusinessIdentitySettingsProps {
   settings: AppSettings;
   onUpdateIdentity: (next: BusinessIdentity) => void;
   onUpdateSettings: (next: AppSettings) => void;
+  onUpdateAuthDisplayName?: (displayName: string) => void;
   onImportItems: (items: InventoryItem[]) => void;
   onImportParties: (parties: Party[]) => void;
   onOpenBackupCenter: () => void;
@@ -68,6 +86,7 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
   settings,
   onUpdateIdentity,
   onUpdateSettings,
+  onUpdateAuthDisplayName,
   onImportItems,
   onImportParties,
   onOpenBackupCenter,
@@ -92,9 +111,32 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
   const [resetError, setResetError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
 
-  // Staff creation form (Admin only)
+  // Admin & Staff Credential Management
+  const [accountsList, setAccountsList] = useState<LocalUserAccount[]>(() => loadLocalAccounts());
+  const [adminFullName, setAdminFullName] = useState(settings.userName || 'Admin');
+  const [adminUsername, setAdminUsername] = useState(settings.username || 'admin');
+  const [adminPass, setAdminPass] = useState(settings.adminPassword || '1234');
+  const [showAdminPass, setShowAdminPass] = useState(false);
+
+  const [newStaffDisplayName, setNewStaffDisplayName] = useState('');
   const [newStaffUser, setNewStaffUser] = useState('');
   const [newStaffPass, setNewStaffPass] = useState('');
+  const [accFormError, setAccFormError] = useState('');
+
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [editAccDisplayName, setEditAccDisplayName] = useState('');
+  const [editAccUsername, setEditAccUsername] = useState('');
+  const [editAccPassword, setEditAccPassword] = useState('');
+
+  // App Update Check
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+
+  useEffect(() => {
+    setAdminFullName(settings.userName || 'Admin');
+    setAdminUsername(settings.username || 'admin');
+    setAdminPass(settings.adminPassword || '1234');
+  }, [settings.userName, settings.username, settings.adminPassword]);
 
   useEffect(() => {
     if (!cropSource || !cropCanvasRef.current) return;
@@ -217,20 +259,179 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
     ctx.stroke();
   };
 
+  const handleSaveAdminCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccFormError('');
+    const cleanName = adminFullName.trim() || 'Admin';
+    const cleanUser = adminUsername.trim();
+    if (!cleanUser || !adminPass) {
+      setAccFormError(
+        lang === 'ar' ? 'يرجى إدخال اسم المستخدم وكلمة المرور' : 'Enter username and password'
+      );
+      return;
+    }
+
+    const currentAccounts = loadLocalAccounts();
+    const existingAdmin =
+      currentAccounts.find(
+        (a) => a.role === 'Admin' && a.storageAccountId === state.accountId
+      ) ||
+      currentAccounts.find(
+        (a) =>
+          a.role === 'Admin' &&
+          a.username.toLowerCase() === (settings.username || 'admin').toLowerCase()
+      ) ||
+      currentAccounts.find((a) => a.role === 'Admin');
+
+    const conflict = currentAccounts.find(
+      (a) =>
+        a.id !== existingAdmin?.id &&
+        a.username.toLowerCase() === cleanUser.toLowerCase()
+    );
+    if (conflict) {
+      setAccFormError(
+        lang === 'ar' ? 'اسم المستخدم مستخدم في حساب آخر' : 'Username is already in use'
+      );
+      return;
+    }
+
+    if (existingAdmin) {
+      const nextList = updateLocalAccount(existingAdmin.id, {
+        displayName: cleanName,
+        username: cleanUser,
+        password: adminPass,
+        storageAccountId: existingAdmin.storageAccountId || state.accountId,
+      });
+      setAccountsList(nextList);
+    } else {
+      const nextList = saveLocalAccount({
+        id: generateId('adm'),
+        username: cleanUser,
+        password: adminPass,
+        role: 'Admin',
+        displayName: cleanName,
+        storageAccountId: state.accountId,
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
+      setAccountsList(nextList);
+    }
+
+    onUpdateSettings({
+      ...settings,
+      userName: cleanName,
+      username: cleanUser,
+      adminPassword: adminPass,
+    });
+    onUpdateAuthDisplayName?.(cleanName);
+    flashSaved(
+      lang === 'ar'
+        ? 'تم تحديث بيانات المدير بنجاح'
+        : 'Admin credentials updated successfully'
+    );
+  };
+
   const handleCreateStaff = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newStaffUser.trim() || !newStaffPass) return;
-    saveLocalAccount({
+    setAccFormError('');
+    const cleanUser = newStaffUser.trim();
+    if (!cleanUser || !newStaffPass) return;
+
+    const currentAccounts = loadLocalAccounts();
+    if (currentAccounts.some((a) => a.username.toLowerCase() === cleanUser.toLowerCase())) {
+      setAccFormError(
+        lang === 'ar' ? 'اسم المستخدم مسجل مسبقاً' : 'Username already exists'
+      );
+      return;
+    }
+
+    const nextList = saveLocalAccount({
       id: generateId('stf'),
-      username: newStaffUser.trim(),
+      username: cleanUser,
       password: newStaffPass,
       role: 'Staff',
-      displayName: newStaffUser.trim(),
+      displayName: newStaffDisplayName.trim() || cleanUser,
+      storageAccountId: `local_${cleanUser.toLowerCase()}`,
       createdAt: new Date().toISOString().slice(0, 10),
     });
+    setAccountsList(nextList);
+    setNewStaffDisplayName('');
     setNewStaffUser('');
     setNewStaffPass('');
     flashSaved(lang === 'ar' ? 'تم إنشاء حساب الموظف بنجاح' : 'Staff account created');
+  };
+
+  const handleStartEditAccount = (acc: LocalUserAccount) => {
+    setAccFormError('');
+    setEditingAccountId(acc.id);
+    setEditAccDisplayName(acc.displayName);
+    setEditAccUsername(acc.username);
+    setEditAccPassword(acc.password);
+  };
+
+  const handleSaveEditedAccount = (acc: LocalUserAccount) => {
+    setAccFormError('');
+    const cleanUser = editAccUsername.trim();
+    const cleanName = editAccDisplayName.trim() || cleanUser;
+    if (!cleanUser || !editAccPassword) {
+      setAccFormError(
+        lang === 'ar' ? 'يرجى إدخال اسم المستخدم وكلمة المرور' : 'Enter username and password'
+      );
+      return;
+    }
+    const currentAccounts = loadLocalAccounts();
+    if (
+      currentAccounts.some(
+        (a) => a.id !== acc.id && a.username.toLowerCase() === cleanUser.toLowerCase()
+      )
+    ) {
+      setAccFormError(
+        lang === 'ar' ? 'اسم المستخدم مسجل مسبقاً' : 'Username already exists'
+      );
+      return;
+    }
+
+    const preservedStorageId =
+      acc.storageAccountId ||
+      (acc.role === 'Admin' ? state.accountId : `local_${acc.username.toLowerCase()}`);
+
+    const nextList = updateLocalAccount(acc.id, {
+      displayName: cleanName,
+      username: cleanUser,
+      password: editAccPassword,
+      storageAccountId: preservedStorageId,
+    });
+    setAccountsList(nextList);
+
+    if (
+      acc.role === 'Admin' &&
+      (preservedStorageId === state.accountId ||
+        acc.username.toLowerCase() === (settings.username || 'admin').toLowerCase())
+    ) {
+      onUpdateSettings({
+        ...settings,
+        userName: cleanName,
+        username: cleanUser,
+        adminPassword: editAccPassword,
+      });
+      onUpdateAuthDisplayName?.(cleanName);
+    }
+
+    setEditingAccountId(null);
+    flashSaved(lang === 'ar' ? 'تم تحديث بيانات الحساب فوراً' : 'Account updated immediately');
+  };
+
+  const handleDeleteStaffAccount = (acc: LocalUserAccount) => {
+    if (acc.role === 'Admin') return;
+    const nextList = deleteLocalAccount(acc.id);
+    setAccountsList(nextList);
+    flashSaved(lang === 'ar' ? 'تم حذف حساب الموظف' : 'Staff account removed');
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdates(true);
+    const res = await checkForAppUpdates(detectCurrentPlatform());
+    setUpdateResult(res);
+    setCheckingUpdates(false);
   };
 
   return (
@@ -930,7 +1131,7 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
         </div>
       </PrintableDocumentLayout>
 
-      {/* User Permissions, Staff Creation, Fiscal Year Reset & Safe Exit */}
+      {/* User Permissions, Admin Credentials, Staff Management, Fiscal Year Reset & Safe Exit */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
           <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
@@ -942,7 +1143,10 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
               <input
                 type="text"
                 value={settings.userName}
-                onChange={(e) => onUpdateSettings({ ...settings, userName: e.target.value })}
+                onChange={(e) => {
+                  onUpdateSettings({ ...settings, userName: e.target.value });
+                  onUpdateAuthDisplayName?.(e.target.value);
+                }}
                 className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
               />
             </div>
@@ -961,38 +1165,219 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
             </div>
           </div>
 
+          {accFormError && (
+            <div className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              {accFormError}
+            </div>
+          )}
+
           {settings.userRole === 'Admin' && (
-            <form
-              onSubmit={handleCreateStaff}
-              className="space-y-2 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]"
-            >
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-                <UserPlus className="h-4 w-4" />
-                {lang === 'ar' ? 'إضافة حساب موظف (Staff)' : 'Add Staff Account'}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={newStaffUser}
-                  onChange={(e) => setNewStaffUser(e.target.value)}
-                  placeholder={t(lang, 'usernameLabel')}
-                  className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
-                />
-                <input
-                  type="password"
-                  value={newStaffPass}
-                  onChange={(e) => setNewStaffPass(e.target.value)}
-                  placeholder={t(lang, 'passwordLabel')}
-                  className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-lg bg-[#5C1120] px-3 py-1.5 text-xs font-bold text-[#F7E3B5]"
+            <>
+              {/* Admin Personal Credentials Editor */}
+              <form
+                onSubmit={handleSaveAdminCredentials}
+                className="space-y-2.5 rounded-xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]"
               >
-                {t(lang, 'add')}
-              </button>
-            </form>
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  <UserCheck className="h-4 w-4 text-[#C88A2E]" />
+                  {t(lang, 'editAdminAccountTitle')}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold">
+                      {t(lang, 'fullNameLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={adminFullName}
+                      onChange={(e) => setAdminFullName(e.target.value)}
+                      className="w-full rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold">
+                      {t(lang, 'usernameLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={adminUsername}
+                      onChange={(e) => setAdminUsername(e.target.value)}
+                      className="w-full rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[11px] font-semibold">
+                      {t(lang, 'passwordLabel')}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showAdminPass ? 'text' : 'password'}
+                        required
+                        value={adminPass}
+                        onChange={(e) => setAdminPass(e.target.value)}
+                        className="w-full rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 pe-7 text-xs dark:bg-[#1D1014]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPass((v) => !v)}
+                        className="absolute top-1.5 end-2 text-neutral-400 hover:text-neutral-700"
+                      >
+                        {showAdminPass ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#5C1120] px-3.5 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+                >
+                  {t(lang, 'updateAccountBtn')}
+                </button>
+              </form>
+
+              {/* Add New Staff Account */}
+              <form
+                onSubmit={handleCreateStaff}
+                className="space-y-2 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  <UserPlus className="h-4 w-4 text-[#C88A2E]" />
+                  {lang === 'ar' ? 'إضافة حساب موظف (Staff)' : 'Add Staff Account'}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={newStaffDisplayName}
+                    onChange={(e) => setNewStaffDisplayName(e.target.value)}
+                    placeholder={t(lang, 'fullNameLabel')}
+                    className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={newStaffUser}
+                    onChange={(e) => setNewStaffUser(e.target.value)}
+                    placeholder={t(lang, 'usernameLabel')}
+                    className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                  />
+                  <input
+                    type="password"
+                    required
+                    value={newStaffPass}
+                    onChange={(e) => setNewStaffPass(e.target.value)}
+                    placeholder={t(lang, 'passwordLabel')}
+                    className="rounded-lg border border-[#C88A2E]/30 bg-white px-2.5 py-1.5 text-xs dark:bg-[#1D1014]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#5C1120] px-3 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+                >
+                  {t(lang, 'add')}
+                </button>
+              </form>
+
+              {/* Existing Local Users & Staff Editor */}
+              {accountsList.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]">
+                  <div className="text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                    {t(lang, 'manageStaffAccountsTitle')} ({accountsList.length})
+                  </div>
+                  <div className="space-y-2">
+                    {accountsList.map((acc) => {
+                      const isEditing = editingAccountId === acc.id;
+                      return (
+                        <div
+                          key={acc.id}
+                          className="rounded-lg border border-[#C88A2E]/25 bg-white p-2.5 text-xs dark:bg-[#1D1014]"
+                        >
+                          {isEditing ? (
+                            <div className="space-y-2">
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                <input
+                                  type="text"
+                                  value={editAccDisplayName}
+                                  onChange={(e) => setEditAccDisplayName(e.target.value)}
+                                  placeholder={t(lang, 'fullNameLabel')}
+                                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                                />
+                                <input
+                                  type="text"
+                                  value={editAccUsername}
+                                  onChange={(e) => setEditAccUsername(e.target.value)}
+                                  placeholder={t(lang, 'usernameLabel')}
+                                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                                />
+                                <input
+                                  type="text"
+                                  value={editAccPassword}
+                                  onChange={(e) => setEditAccPassword(e.target.value)}
+                                  placeholder={t(lang, 'passwordLabel')}
+                                  className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                                />
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditedAccount(acc)}
+                                  className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white"
+                                >
+                                  {t(lang, 'save')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingAccountId(null)}
+                                  className="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold dark:border-neutral-700"
+                                >
+                                  {t(lang, 'cancel')}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                                  {acc.displayName}
+                                </span>{' '}
+                                <span className="text-neutral-500">(@{acc.username})</span>
+                                <span className="ms-2 rounded bg-[#F7E3B5]/60 px-1.5 py-0.5 text-[10px] font-bold text-[#5C1120]">
+                                  {acc.role}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditAccount(acc)}
+                                  className="flex items-center gap-1 rounded-lg border border-[#C88A2E]/40 px-2.5 py-1 text-[11px] font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]"
+                                >
+                                  <Edit3 className="h-3 w-3" />
+                                  {t(lang, 'edit')}
+                                </button>
+                                {acc.role !== 'Admin' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteStaffAccount(acc)}
+                                    className="rounded-lg border border-red-300 p-1 text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -1033,12 +1418,60 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
         </div>
       </div>
 
-      {/* Direct Downloads Hub for All Platforms */}
+      {/* Direct Downloads Hub & Seamless App Update Checker */}
       <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
-        <h3 className="flex items-center gap-2 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-          <Download className="h-5 w-5 text-[#C88A2E]" />
-          {t(lang, 'downloadsHubTitle')}
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="flex items-center gap-2 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+            <Download className="h-5 w-5 text-[#C88A2E]" />
+            {t(lang, 'downloadsHubTitle')}
+            <span className="font-tabular rounded-lg bg-[#F7E3B5]/60 px-2 py-0.5 text-xs font-extrabold text-[#5C1120]">
+              v{APP_VERSION}
+            </span>
+          </h3>
+          <button
+            type="button"
+            disabled={checkingUpdates}
+            onClick={() => void handleCheckUpdates()}
+            className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />
+            {checkingUpdates ? t(lang, 'checkingUpdatesMsg') : t(lang, 'checkUpdatesBtn')}
+          </button>
+        </div>
+
+        {updateResult && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+              updateResult.hasUpdate
+                ? 'border-[#C88A2E] bg-[#F7E3B5]/40 text-[#5C1120] dark:bg-[#2B171D] dark:text-[#F7E3B5]'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300'
+            }`}
+          >
+            <div>
+              <div className="font-bold">
+                {updateResult.hasUpdate
+                  ? `${t(lang, 'updateAvailableTitle')} (v${updateResult.latestVersion})`
+                  : `${t(lang, 'upToDateMsg')} (v${APP_VERSION})`}
+              </div>
+              {updateResult.hasUpdate && (updateResult.notesAr || updateResult.notesEn) && (
+                <div className="mt-0.5 text-[11px] opacity-90">
+                  {lang === 'ar' ? updateResult.notesAr : updateResult.notesEn}
+                </div>
+              )}
+            </div>
+            {updateResult.hasUpdate && (
+              <button
+                type="button"
+                onClick={() => launchUpdateDownload(updateResult.downloadUrl)}
+                className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {t(lang, 'downloadUpdateNow')}
+              </button>
+            )}
+          </div>
+        )}
+
         <PlatformDownloadsGrid lang={lang} />
       </div>
 

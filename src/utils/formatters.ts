@@ -98,6 +98,10 @@ export function export9SheetsExcel(state: MizanDatabaseState, lang: Language): v
       MinStock: it.minStock,
       CostPrice: it.costPrice,
       SalePrice: it.salePrice,
+      RetailPrice: it.retailPrice ?? it.salePrice,
+      WholesalePrice: it.wholesalePrice ?? it.salePrice,
+      BulkWholesalePrice: it.bulkWholesalePrice ?? it.salePrice,
+      VIPPrice: it.vipPrice ?? it.salePrice,
       Currency: it.currency,
     }))
   );
@@ -224,6 +228,8 @@ export async function importInventoryFromExcel(file: File): Promise<InventoryIte
         ? (rawCurr as CurrencyCode)
         : 'YER';
 
+      const retail =
+        Number(r.RetailPrice ?? r.SalePrice ?? r['سعر التجزئة'] ?? r['سعر البيع'] ?? 0) || 0;
       return {
         id: generateId(`imp${idx}`),
         sku: String(r.SKU ?? r['الرمز'] ?? `IMP-${idx + 1}`),
@@ -234,7 +240,12 @@ export async function importInventoryFromExcel(file: File): Promise<InventoryIte
         quantity: Number(r.Quantity ?? r['الكمية'] ?? 0) || 0,
         minStock: Number(r.MinStock ?? r['الحد الأدنى'] ?? 2) || 0,
         costPrice: Number(r.CostPrice ?? r['سعر الشراء'] ?? 0) || 0,
-        salePrice: Number(r.SalePrice ?? r['سعر البيع'] ?? 0) || 0,
+        salePrice: retail,
+        retailPrice: retail,
+        wholesalePrice: Number(r.WholesalePrice ?? r['سعر الجملة'] ?? retail) || retail,
+        bulkWholesalePrice:
+          Number(r.BulkWholesalePrice ?? r['سعر جملة الجملة'] ?? retail) || retail,
+        vipPrice: Number(r.VIPPrice ?? r['سعر VIP'] ?? retail) || retail,
         currency,
         updatedAt: today,
       };

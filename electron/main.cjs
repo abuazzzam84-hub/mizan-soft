@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require('electron');
+const { app, BrowserWindow, session, shell } = require('electron');
 const path = require('path');
 
 // Compatibility switches for Windows 7/8 and Linux AppImage/sandbox environments
@@ -50,6 +50,15 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Automatically grant camera/media permissions for desktop barcode scanner
+  const allowedMediaPermissions = new Set(['media', 'camera', 'videoCapture', 'mediaKeySystem']);
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(allowedMediaPermissions.has(permission));
+  });
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    return allowedMediaPermissions.has(permission);
+  });
+
   createWindow();
 
   app.on('activate', () => {

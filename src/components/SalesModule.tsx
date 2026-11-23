@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Edit3,
   Lock,
@@ -7,12 +8,14 @@ import {
   Printer,
   ScanBarcode,
   Search,
+  ShieldAlert,
   ShoppingBag,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   CurrencyCode,
+  InventoryItem,
   Invoice,
   InvoiceKind,
   InvoiceLine,
@@ -20,6 +23,7 @@ import {
   MizanDatabaseState,
   Party,
   PaymentMethod,
+  PriceTier,
   VaultChannel,
 } from '../types/accounting';
 import { t } from '../i18n/translations';
@@ -69,9 +73,14 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
 
   const [lines, setLines] = useState<InvoiceLine[]>([]);
   const [selectedItemId, setSelectedItemId] = useState('');
+  const [priceTier, setPriceTier] = useState<PriceTier>('retail');
   const [lineQty, setLineQty] = useState('1');
   const [linePrice, setLinePrice] = useState('');
   const [lineDiscount, setLineDiscount] = useState('0');
+
+  const [priceAlertError, setPriceAlertError] = useState('');
+  const [priceAlertWarning, setPriceAlertWarning] = useState('');
+  const [pendingAdminConfirmInvoice, setPendingAdminConfirmInvoice] = useState<Invoice | null>(null);
 
   const [barcodeInput, setBarcodeInput] = useState('');
   const [barcodeFeedback, setBarcodeFeedback] = useState('');
@@ -81,6 +90,71 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
   const [showQuickParty, setShowQuickParty] = useState(false);
   const [showQuickVault, setShowQuickVault] = useState(false);
+
+  const resolveTierPrice = (item: InventoryItem, tier: PriceTier): number => {
+    const retail = item.retailPrice ?? item.salePrice;
+    switch (tier) {
+      case 'retail':
+        return retail;
+      case 'wholesale':
+        return item.wholesalePrice && item.wholesalePrice > 0 ? item.wholesalePrice : retail;
+      case 'bulk_wholesale':
+        return item.bulkWholesalePrice && item.bulkWholesalePrice > 0
+          ? item.bulkWholesalePrice
+          : retail;
+      case 'vip':
+        return item.vipPrice && item.vipPrice > 0 ? item.vipPrice : retail;
+    }
+  };
+
+  const evaluatePriceGuard = (
+    item: InventoryItem | undefined,
+    price: number,
+    tier: PriceTier
+  ): { blocked: boolean; warning: string; error: string; adminNeedsConfirm: boolean } => {
+    if (!item || (kind !== 'sale' && kind !== 'quotation' && kind !== 'order')) {
+      return { blocked: false, warning: '', error: '', adminNeedsConfirm: false };
+    }
+    if (kind !== 'sale') {
+      return { blocked: false, warning: '', error: '', adminNeedsConfirm: false };
+    }
+    const cost = item.costPrice || 0;
+    const bulk = item.bulkWholesalePrice || 0;
+    const isBelowCost = cost > 0 && price < cost;
+    const isBulkOrNearCost =
+      !isBelowCost &&
+      (tier === 'bulk_wholesale' ||
+        (bulk > 0 && price <= bulk) ||
+        (cost > 0 && price >= cost && price <= cost * 1.05));
+
+    if (!isAdmin) {
+      if (isBelowCost) {
+        return {
+          blocked: true,
+          error: t(lang, 'staffBelowCostBlocked'),
+          warning: '',
+          adminNeedsConfirm: false,
+        };
+      }
+      if (isBulkOrNearCost) {
+        return {
+          blocked: false,
+          error: '',
+          warning: t(lang, 'staffBulkWholesaleWarning'),
+          adminNeedsConfirm: false,
+        };
+      }
+    } else if (isBelowCost) {
+      return {
+        blocked: false,
+        error: '',
+        warning: t(lang, 'adminBelowCostConfirm'),
+        adminNeedsConfirm: true,
+      };
+    }
+
+    return { blocked: false, warning: '', error: '', adminNeedsConfirm: false };
+  };
 
   useEffect(() => {
     setEditingInvoiceId(null);
@@ -124,7 +198,18 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     setBarcodeFeedback('');
     setBarcodeInput('');
     const unitPrice =
-      kind === 'purchase' || kind === 'purchase_return' ? found.costPrice : found.salePrice;
+      kind === 'purchase' || kind === 'purchase_return'
+        ? found.costPrice
+        : resolveTierPrice(found, priceTier);
+
+    const guard = evaluatePriceGuard(found, unitPrice, priceTier);
+    if (guard.blocked) {
+      setPriceAlertError(guard.error);
+      setPriceAlertWarning('');
+      return;
+    }
+    setPriceAlertError('');
+    setPriceAlertWarning(guard.warning);
 
     setLines((prev) => {
       const idx = prev.findIndex((l) => l.itemId === found.id && l.unitPrice === unitPrice);
@@ -148,6 +233,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
           quantity: 1,
           unitPrice,
           costPrice: found.costPrice,
+          priceTier: kind === 'sale' ? priceTier : undefined,
           discount: 0,
           lineTotal: unitPrice,
         },
@@ -170,13 +256,36 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     setPaidAmountInput(String(inv.paidAmount));
   };
 
-  const handleSelectInventoryItem = (itemId: string) => {
+  const handleSelectInventoryItem = (itemId: string, overrideTier?: PriceTier) => {
     setSelectedItemId(itemId);
+    const activeTier = overrideTier || priceTier;
     const found = state.inventory.find((x) => x.id === itemId);
     if (found) {
       const defaultPrice =
-        kind === 'purchase' || kind === 'purchase_return' ? found.costPrice : found.salePrice;
+        kind === 'purchase' || kind === 'purchase_return'
+          ? found.costPrice
+          : resolveTierPrice(found, activeTier);
       setLinePrice(String(defaultPrice));
+      const guard = evaluatePriceGuard(found, defaultPrice, activeTier);
+      setPriceAlertError(guard.error);
+      setPriceAlertWarning(guard.warning);
+    } else {
+      setPriceAlertError('');
+      setPriceAlertWarning('');
+    }
+  };
+
+  const handleChangePriceTier = (nextTier: PriceTier) => {
+    setPriceTier(nextTier);
+    if (selectedItemId) {
+      const found = state.inventory.find((x) => x.id === selectedItemId);
+      if (found && kind !== 'purchase' && kind !== 'purchase_return') {
+        const nextPrice = resolveTierPrice(found, nextTier);
+        setLinePrice(String(nextPrice));
+        const guard = evaluatePriceGuard(found, nextPrice, nextTier);
+        setPriceAlertError(guard.error);
+        setPriceAlertWarning(guard.warning);
+      }
     }
   };
 
@@ -186,6 +295,16 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     const qty = Math.max(1, Number(lineQty) || 1);
     const price = Number(linePrice) || 0;
     const disc = Number(lineDiscount) || 0;
+    const effectiveUnit = qty > 0 ? Math.max(0, (qty * price - disc) / qty) : price;
+
+    const guard = evaluatePriceGuard(found, effectiveUnit, priceTier);
+    if (guard.blocked) {
+      setPriceAlertError(guard.error);
+      return;
+    }
+    setPriceAlertError('');
+    setPriceAlertWarning(guard.warning);
+
     const total = Math.max(0, qty * price - disc);
     setLines((prev) => [
       ...prev,
@@ -196,6 +315,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
         quantity: qty,
         unitPrice: price,
         costPrice: found.costPrice,
+        priceTier: kind === 'sale' ? priceTier : undefined,
         discount: disc,
         lineTotal: total,
       },
@@ -210,9 +330,94 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
   const discountTotal = lines.reduce((sum, l) => sum + l.discount, 0);
   const grandTotal = lines.reduce((sum, l) => sum + l.lineTotal, 0);
 
+  const commitPreparedInvoice = (inv: Invoice) => {
+    if (editingInvoiceId) {
+      onUpdateInvoice(inv);
+    } else {
+      onSaveInvoice(inv);
+    }
+    resetForm();
+    setPriceAlertError('');
+    setPriceAlertWarning('');
+    setPendingAdminConfirmInvoice(null);
+  };
+
   const handleSubmitInvoice = (e: React.FormEvent) => {
     e.preventDefault();
     if (lines.length === 0) return;
+
+    // Enforce Smart Price Guardrails on all lines before finalizing Sale invoice
+    if (kind === 'sale') {
+      let hasBelowCost = false;
+      for (const ln of lines) {
+        const item = state.inventory.find((x) => x.id === ln.itemId);
+        const effUnit = ln.quantity > 0 ? ln.lineTotal / ln.quantity : ln.unitPrice;
+        const cost = item?.costPrice ?? ln.costPrice ?? 0;
+        if (cost > 0 && effUnit < cost) {
+          hasBelowCost = true;
+          break;
+        }
+      }
+      if (hasBelowCost && !isAdmin) {
+        setPriceAlertError(t(lang, 'staffBelowCostBlocked'));
+        return;
+      }
+      const party = state.parties.find((p) => p.id === partyId);
+      const prefixMap: Record<InvoiceKind, string> = {
+        sale: 'SAL',
+        purchase: 'PUR',
+        sale_return: 'SRT',
+        purchase_return: 'PRT',
+        quotation: 'QUO',
+        order: 'ORD',
+      };
+      const today = new Date().toISOString().slice(0, 10);
+      const paid =
+        paymentMethod === 'cash'
+          ? paidAmountInput === ''
+            ? grandTotal
+            : Number(paidAmountInput) || 0
+          : Number(paidAmountInput) || 0;
+      const existingInv = editingInvoiceId
+        ? state.invoices.find((x) => x.id === editingInvoiceId)
+        : null;
+      const rateSnapshot =
+        existingInv?.historicalRate ||
+        state.settings.currencyRates[currency] || { buyRate: 1, sellRate: 1 };
+
+      const inv: Invoice = {
+        id: editingInvoiceId || generateId('inv'),
+        invoiceNo:
+          editingInvoiceNo || `${prefixMap[kind]}-${String(state.invoices.length + 1001)}`,
+        kind,
+        paymentMethod,
+        date: editingInvoiceDate || today,
+        vaultId: paymentMethod === 'credit' && paid === 0 ? 'none' : vaultId,
+        partyId,
+        partyName: party
+          ? party.name
+          : lang === 'ar'
+          ? 'عميل نقدي مباشر'
+          : 'Walk-in Party',
+        currency,
+        historicalRate: rateSnapshot,
+        lines,
+        subtotal,
+        discountTotal,
+        grandTotal,
+        paidAmount: paid,
+        notes: notes.trim(),
+        createdAt: existingInv?.createdAt || today,
+      };
+
+      if (hasBelowCost && isAdmin) {
+        setPendingAdminConfirmInvoice(inv);
+        return;
+      }
+
+      commitPreparedInvoice(inv);
+      return;
+    }
 
     const party = state.parties.find((p) => p.id === partyId);
     const prefixMap: Record<InvoiceKind, string> = {
@@ -235,7 +440,6 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
       ? state.invoices.find((x) => x.id === editingInvoiceId)
       : null;
 
-    // Preserve historical rate snapshot when editing or capture current rate for new invoice
     const rateSnapshot =
       existingInv?.historicalRate ||
       state.settings.currencyRates[currency] || { buyRate: 1, sellRate: 1 };
@@ -265,12 +469,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
       createdAt: existingInv?.createdAt || today,
     };
 
-    if (editingInvoiceId) {
-      onUpdateInvoice(inv);
-    } else {
-      onSaveInvoice(inv);
-    }
-    resetForm();
+    commitPreparedInvoice(inv);
   };
 
   const kindLabel = (k: InvoiceKind) => {
@@ -451,7 +650,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
           </div>
         </div>
 
-        {/* Add Line Item Row + Fast Barcode & Camera Scanner */}
+        {/* Add Line Item Row + 4-Tier Pricing + Smart Price Guardrails + Fast Barcode Scanner */}
         <div className="mt-4 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]">
           <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-[#C88A2E]/15 pb-3">
             <div className="relative flex-1 min-w-[220px]">
@@ -470,6 +669,25 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
                 className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-white py-2 ps-9 pe-3 text-xs dark:bg-[#1D1014]"
               />
             </div>
+
+            {mode === 'sale' && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  {t(lang, 'priceTierLabel')}:
+                </span>
+                <select
+                  value={priceTier}
+                  onChange={(e) => handleChangePriceTier(e.target.value as PriceTier)}
+                  className="rounded-lg border border-[#C88A2E]/40 bg-white px-2.5 py-2 text-xs font-bold text-[#5C1120] dark:bg-[#1D1014] dark:text-[#F7E3B5]"
+                >
+                  <option value="retail">{t(lang, 'retailPriceLabel')}</option>
+                  <option value="wholesale">{t(lang, 'wholesalePriceLabel')}</option>
+                  <option value="bulk_wholesale">{t(lang, 'bulkWholesalePriceLabel')}</option>
+                  <option value="vip">{t(lang, 'vipPriceLabel')}</option>
+                </select>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => handleBarcodeLookup(barcodeInput)}
@@ -509,7 +727,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
                 </option>
                 {state.inventory.map((it) => (
                   <option key={it.id} value={it.id}>
-                    {it.name} ({it.kind === 'stock' ? `${it.quantity}` : 'Service'})
+                    {it.name} ({it.kind === 'stock' ? `${it.quantity}` : lang === 'ar' ? 'خدمي' : 'Service'})
                   </option>
                 ))}
               </select>
@@ -532,7 +750,16 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
                 type="number"
                 step="any"
                 value={linePrice}
-                onChange={(e) => setLinePrice(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLinePrice(val);
+                  const item = state.inventory.find((x) => x.id === selectedItemId);
+                  if (item) {
+                    const guard = evaluatePriceGuard(item, Number(val) || 0, priceTier);
+                    setPriceAlertError(guard.error);
+                    setPriceAlertWarning(guard.warning);
+                  }
+                }}
                 className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-white px-2.5 py-2 text-xs dark:bg-[#1D1014]"
               />
             </div>
@@ -551,7 +778,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
               <button
                 type="button"
                 onClick={handleAddLine}
-                disabled={!selectedItemId}
+                disabled={!selectedItemId || !!priceAlertError}
                 className="flex w-full items-center justify-center gap-1 rounded-lg bg-[#C88A2E] py-2 text-xs font-bold text-white hover:bg-[#b57b24] disabled:opacity-40"
               >
                 <Plus className="h-4 w-4" />
@@ -559,6 +786,81 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Live Approved Price Tiers Bar when an item is selected */}
+          {selectedItemId &&
+            (() => {
+              const selItem = state.inventory.find((x) => x.id === selectedItemId);
+              if (!selItem || kind === 'purchase' || kind === 'purchase_return') return null;
+              const tiers: { id: PriceTier; label: string; val: number }[] = [
+                {
+                  id: 'retail',
+                  label: t(lang, 'retailPriceLabel'),
+                  val: selItem.retailPrice ?? selItem.salePrice,
+                },
+                {
+                  id: 'wholesale',
+                  label: t(lang, 'wholesalePriceLabel'),
+                  val: selItem.wholesalePrice ?? selItem.salePrice,
+                },
+                {
+                  id: 'bulk_wholesale',
+                  label: t(lang, 'bulkWholesalePriceLabel'),
+                  val: selItem.bulkWholesalePrice ?? selItem.salePrice,
+                },
+                {
+                  id: 'vip',
+                  label: t(lang, 'vipPriceLabel'),
+                  val: selItem.vipPrice ?? selItem.salePrice,
+                },
+              ];
+              return (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-[#C88A2E]/30 bg-white px-3 py-2 text-[11px] dark:bg-[#1D1014]">
+                  <span className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                    {t(lang, 'approvedPricesLabel')}:
+                  </span>
+                  {tiers.map((tr) => (
+                    <button
+                      key={tr.id}
+                      type="button"
+                      onClick={() => {
+                        setPriceTier(tr.id);
+                        setLinePrice(String(tr.val));
+                        const guard = evaluatePriceGuard(selItem, tr.val, tr.id);
+                        setPriceAlertError(guard.error);
+                        setPriceAlertWarning(guard.warning);
+                      }}
+                      className={`font-tabular rounded-md border px-2 py-1 font-bold transition-colors ${
+                        priceTier === tr.id
+                          ? 'border-[#5C1120] bg-[#5C1120] text-[#F7E3B5]'
+                          : 'border-[#C88A2E]/35 bg-[#FCFAF7] text-neutral-700 hover:bg-[#F7E3B5]/35 dark:bg-[#140B0E] dark:text-neutral-200'
+                      }`}
+                    >
+                      {tr.label}: {formatAmount(tr.val, selItem.currency)}
+                    </button>
+                  ))}
+                  {isAdmin && (
+                    <span className="font-tabular ms-auto text-neutral-500">
+                      {t(lang, 'costPrice')}: {formatAmount(selItem.costPrice, selItem.currency)}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+
+          {/* Smart Price Control Alert Banners (Red Block / Yellow Warning) */}
+          {priceAlertError && (
+            <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-red-500 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>{priceAlertError}</span>
+            </div>
+          )}
+          {priceAlertWarning && !priceAlertError && (
+            <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-amber-500 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{priceAlertWarning}</span>
+            </div>
+          )}
 
           {lines.length > 0 && (
             <div className="mt-3 overflow-x-auto">
@@ -893,6 +1195,39 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
           setVaultId(v.id);
         }}
       />
+
+      {/* Admin Below-Cost Sale Confirmation Modal */}
+      {pendingAdminConfirmInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-amber-500/60 bg-white p-6 shadow-2xl dark:bg-[#1D1014]">
+            <div className="flex items-center gap-2.5 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="h-6 w-6 shrink-0" />
+              <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                {lang === 'ar' ? 'تأكيد البيع بأقل من التكلفة' : 'Confirm Below-Cost Sale'}
+              </h3>
+            </div>
+            <p className="mt-3 text-sm font-semibold text-neutral-700 dark:text-neutral-200">
+              {t(lang, 'adminBelowCostConfirm')}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingAdminConfirmInvoice(null)}
+                className="rounded-xl border border-neutral-300 px-4 py-2 text-xs font-bold text-neutral-700 dark:border-neutral-700 dark:text-neutral-300"
+              >
+                {t(lang, 'cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => commitPreparedInvoice(pendingAdminConfirmInvoice)}
+                className="rounded-xl bg-[#5C1120] px-5 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+              >
+                {lang === 'ar' ? 'نعم، متابعة وحفظ الفاتورة' : 'Yes, Continue & Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

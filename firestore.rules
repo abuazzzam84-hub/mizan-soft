@@ -24,7 +24,7 @@ service cloud.firestore {
       return data.keys().hasAll(['deviceId', 'platform', 'licenseStatus', 'isOnline', 'firstSeenAt', 'lastSeenAt'])
         && data.keys().hasOnly(['deviceId', 'platform', 'licenseStatus', 'isOnline', 'firstSeenAt', 'lastSeenAt', 'updatedAt'])
         && data.deviceId is string && data.deviceId.size() >= 4 && data.deviceId.size() <= 128 && data.deviceId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.platform in ['Android', 'Windows', 'iOS', 'Smart TV', 'Web']
+        && data.platform in ['Android', 'Windows', 'Linux', 'iOS', 'Smart TV', 'Web']
         && data.licenseStatus in ['free', 'trial', 'paid']
         && data.isOnline is bool
         && data.firstSeenAt is string && data.firstSeenAt.size() <= 64
@@ -33,9 +33,25 @@ service cloud.firestore {
 
     function isValidConfig(data) {
       return data.keys().hasAll(['paidModeEnabled'])
-        && data.keys().hasOnly(['paidModeEnabled', 'developerWhatsapp', 'updatedAt'])
+        && data.keys().hasOnly([
+          'paidModeEnabled',
+          'developerWhatsapp',
+          'graceNoticeEnabled',
+          'graceDeadlineDate',
+          'graceBannerMessageAr',
+          'graceBannerMessageEn',
+          'earlyBirdOfferTextAr',
+          'earlyBirdOfferTextEn',
+          'updatedAt'
+        ])
         && data.paidModeEnabled is bool
-        && (!('developerWhatsapp' in data) || (data.developerWhatsapp is string && data.developerWhatsapp.size() <= 32));
+        && (!('developerWhatsapp' in data) || (data.developerWhatsapp is string && data.developerWhatsapp.size() <= 32))
+        && (!('graceNoticeEnabled' in data) || data.graceNoticeEnabled is bool)
+        && (!('graceDeadlineDate' in data) || data.graceDeadlineDate == null || (data.graceDeadlineDate is string && data.graceDeadlineDate.size() <= 32))
+        && (!('graceBannerMessageAr' in data) || (data.graceBannerMessageAr is string && data.graceBannerMessageAr.size() <= 400))
+        && (!('graceBannerMessageEn' in data) || (data.graceBannerMessageEn is string && data.graceBannerMessageEn.size() <= 400))
+        && (!('earlyBirdOfferTextAr' in data) || (data.earlyBirdOfferTextAr is string && data.earlyBirdOfferTextAr.size() <= 400))
+        && (!('earlyBirdOfferTextEn' in data) || (data.earlyBirdOfferTextEn is string && data.earlyBirdOfferTextEn.size() <= 400));
     }
 
     function isValidBackup(data, userId) {

@@ -83,17 +83,115 @@ jobs:
           ' sh {} +
 
           npx cap sync android
-      - name: Build & Sign Release APK & AAB
+
+          # 1) Configure AndroidManifest.xml with CAMERA & hardware autofocus features
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          node -e "
+            const fs = require('fs');
+            let xml = fs.readFileSync('$MANIFEST', 'utf8');
+            const perms = [
+              '<uses-permission android:name=\"android.permission.CAMERA\" />',
+              '<uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />',
+              '<uses-feature android:name=\"android.hardware.camera.autofocus\" android:required=\"false\" />'
+            ];
+            for (const p of perms) {
+              const key = p.match(/android:name=\"([^\"]+)\"/)[1];
+              if (!xml.includes(key)) {
+                xml = xml.replace('<application', '    ' + p + '\n\n    <application');
+              }
+            }
+            fs.writeFileSync('$MANIFEST', xml);
+          "
+
+          # 2) Patch MainActivity.java for Runtime CAMERA Permission & WebChromeClient.onPermissionRequest()
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_ACT" ]; then
+            cat << 'JAVAEOF' > "$MAIN_ACT"
+          package com.mizansoft.accounting;
+
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+          import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.BridgeWebChromeClient;
+
+          public class MainActivity extends BridgeActivity {
+              private static final int CAMERA_PERMISSION_REQUEST_CODE = 4201;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  requestCameraPermissionIfNeeded();
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+                          @Override
+                          public void onPermissionRequest(final PermissionRequest request) {
+                              runOnUiThread(() -> {
+                                  requestCameraPermissionIfNeeded();
+                                  request.grant(request.getResources());
+                              });
+                          }
+                      });
+                  }
+              }
+
+              private void requestCameraPermissionIfNeeded() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                              != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(
+                              this,
+                              new String[]{Manifest.permission.CAMERA},
+                              CAMERA_PERMISSION_REQUEST_CODE
+                          );
+                      }
+                  }
+              }
+          }
+          JAVAEOF
+          fi
+
+          # 3) Configure incremental versionCode/versionName in build.gradle for seamless updates without uninstalling
+          PKG_VER=$(node -p "require('./package.json').version || '1.0.0'")
+          NEXT_CODE=$((100 + ${{ github.run_number }}))
+          BUILD_GRADLE="android/app/build.gradle"
+          node -e "
+            const fs = require('fs');
+            let g = fs.readFileSync('$BUILD_GRADLE', 'utf8');
+            g = g.replace(/versionCode\s+\d+/, 'versionCode $NEXT_CODE');
+            g = g.replace(/versionName\s+\"[^\"]+\"/, 'versionName \"$PKG_VER\"');
+            fs.writeFileSync('$BUILD_GRADLE', g);
+          "
+      - name: Build & Sign Release APK & AAB (Persistent Keystore for Seamless Updates)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease
-          keytool -genkey -v -keystore release.keystore -alias mizansoft -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Mizan Soft, OU=IT, O=Mizan Soft, L=Tarim, S=Hadhramaut, C=YE"
+
+          KS_PASS="${ANDROID_KEYSTORE_PASS:-123456}"
+          K_ALIAS="${ANDROID_KEY_ALIAS:-mizansoft}"
+          K_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+          else
+            keytool -genkey -v -keystore release.keystore -alias "$K_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -storepass "$KS_PASS" -keypass "$K_PASS" -dname "CN=Mizan Soft, OU=IT, O=Mizan Soft, L=Tarim, S=Hadhramaut, C=YE"
+          fi
+
           ZIPALIGN=$(find $ANDROID_HOME/build-tools -name "zipalign" | sort | tail -n 1)
           APKSIGNER=$(find $ANDROID_HOME/build-tools -name "apksigner" | sort | tail -n 1)
           "$ZIPALIGN" -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-aligned.apk
-          "$APKSIGNER" sign --ks release.keystore --ks-pass pass:123456 --key-pass pass:123456 --out app/build/outputs/apk/release/mizan-soft-release.apk app/build/outputs/apk/release/app-release-aligned.apk
-          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass 123456 -keypass 123456 app/build/outputs/bundle/release/app-release.aab mizansoft
+          "$APKSIGNER" sign --ks release.keystore --ks-pass "pass:$KS_PASS" --key-pass "pass:$K_PASS" --out app/build/outputs/apk/release/mizan-soft-release.apk app/build/outputs/apk/release/app-release-aligned.apk
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass "$KS_PASS" -keypass "$K_PASS" app/build/outputs/bundle/release/app-release.aab "$K_ALIAS"
       - name: Upload Android APK & AAB
         uses: actions/upload-artifact@v4
         with:

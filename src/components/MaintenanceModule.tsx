@@ -59,6 +59,7 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
     state.settings.defaultCurrency || 'YER'
   );
   const [vaultId, setVaultId] = useState('vault-main');
+  const [warrantyDays, setWarrantyDays] = useState('14');
   const [notes, setNotes] = useState('');
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -103,6 +104,7 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
       currency,
       vaultId,
       status: 'inspecting',
+      warrantyDays: Math.max(0, Number(warrantyDays) || 0),
       notes: notes.trim(),
       createdAt: today,
       updatedAt: today,
@@ -117,6 +119,7 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
     setFaultDescription('');
     setAgreedAmount('');
     setPaidAmount('');
+    setWarrantyDays('14');
     setNotes('');
   };
 
@@ -179,12 +182,20 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
         onSubmit={handleCreateTicket}
         className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]"
       >
-        <div className="mb-4 flex items-center gap-2 border-b border-[#C88A2E]/20 pb-3">
-          <Wrench className="h-5 w-5 text-[#5C1120] dark:text-[#E5A93C]" />
-          <h2 className="text-lg font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-            {t(lang, 'newTicket')}
-          </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#C88A2E]/20 pb-3">
+          <div className="flex items-center gap-2">
+            <Wrench className="h-5 w-5 text-[#5C1120] dark:text-[#E5A93C]" />
+            <h2 className="text-lg font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+              {t(lang, 'tabMaintenance')} — {t(lang, 'newTicket')}
+            </h2>
+          </div>
+          <span className="rounded-lg bg-[#F7E3B5]/40 px-2.5 py-1 text-[11px] font-bold text-[#5C1120] dark:bg-[#2B171D] dark:text-[#F7E3B5]">
+            {lang === 'ar' ? 'إيصال ضمان بدون خصم مخزون' : 'Warranty Receipt (No Stock Deduction)'}
+          </span>
         </div>
+        <p className="mb-3 rounded-xl border border-[#C88A2E]/30 bg-[#FCFAF7] px-3 py-2 text-xs text-neutral-600 dark:bg-[#140B0E] dark:text-neutral-300">
+          {t(lang, 'maintenanceWarrantyNotice')}
+        </p>
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -351,6 +362,17 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold">{t(lang, 'warrantyDaysLabel')}</label>
+            <input
+              type="number"
+              min={0}
+              value={warrantyDays}
+              onChange={(e) => setWarrantyDays(e.target.value)}
+              className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+            />
           </div>
         </div>
 
@@ -538,13 +560,17 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
         )}
       </div>
 
-      {/* Print Maintenance Ticket Modal */}
+      {/* Print Maintenance & Programming Warranty Receipt Modal */}
       <PrintPreviewModal
         open={!!printTicket}
         onClose={() => setPrintTicket(null)}
         identity={state.businessIdentity}
         lang={lang}
-        title={lang === 'ar' ? 'سند استلام وصيانة جهاز' : 'Device Maintenance Receipt'}
+        title={
+          lang === 'ar'
+            ? 'الصيانة والبرمجة — إيصال استلام وضمان'
+            : 'Maintenance & Programming — Warranty Receipt'
+        }
         docNumber={printTicket?.ticketNo}
         docDate={printTicket?.date}
         targetPhone={printTicket?.customerPhone || ''}
@@ -570,6 +596,13 @@ export const MaintenanceModule: React.FC<MaintenanceModuleProps> = ({
               <div>
                 <span className="text-neutral-500">{t(lang, 'imei')}: </span>
                 <strong className="font-tabular">{printTicket.imei || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-neutral-500">{t(lang, 'warrantyDaysLabel')}: </span>
+                <strong className="font-tabular">
+                  {printTicket.warrantyDays ?? 0}{' '}
+                  {lang === 'ar' ? 'يوم ضمان' : 'Days Warranty'}
+                </strong>
               </div>
               <div className="col-span-2">
                 <span className="text-neutral-500">{t(lang, 'faultDesc')}: </span>

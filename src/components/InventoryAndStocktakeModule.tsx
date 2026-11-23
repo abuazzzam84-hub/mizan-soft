@@ -66,7 +66,10 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
   const [quantity, setQuantity] = useState('0');
   const [minStock, setMinStock] = useState('3');
   const [costPrice, setCostPrice] = useState('0');
-  const [salePrice, setSalePrice] = useState('0');
+  const [retailPrice, setRetailPrice] = useState('0');
+  const [wholesalePrice, setWholesalePrice] = useState('0');
+  const [bulkWholesalePrice, setBulkWholesalePrice] = useState('0');
+  const [vipPrice, setVipPrice] = useState('0');
   const [currency, setCurrency] = useState<CurrencyCode>(
     state.settings.defaultCurrency || 'YER'
   );
@@ -91,7 +94,10 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
     setQuantity('0');
     setMinStock('3');
     setCostPrice('0');
-    setSalePrice('0');
+    setRetailPrice('0');
+    setWholesalePrice('0');
+    setBulkWholesalePrice('0');
+    setVipPrice('0');
   };
 
   const handleEditItem = (item: InventoryItem) => {
@@ -104,24 +110,46 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
     setQuantity(String(item.quantity));
     setMinStock(String(item.minStock));
     setCostPrice(String(item.costPrice));
-    setSalePrice(String(item.salePrice));
+    const ret = item.retailPrice ?? item.salePrice;
+    setRetailPrice(String(ret));
+    setWholesalePrice(String(item.wholesalePrice ?? ret));
+    setBulkWholesalePrice(String(item.bulkWholesalePrice ?? ret));
+    setVipPrice(String(item.vipPrice ?? ret));
     setCurrency(item.currency);
   };
 
   const handleSubmitItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    const retailNum = Number(retailPrice) || 0;
+    const wholesaleNum = wholesalePrice.trim() !== '' ? Number(wholesalePrice) || 0 : retailNum;
+    const bulkNum =
+      bulkWholesalePrice.trim() !== '' ? Number(bulkWholesalePrice) || 0 : wholesaleNum;
+    const vipNum = vipPrice.trim() !== '' ? Number(vipPrice) || 0 : retailNum;
+
     const item: InventoryItem = {
       id: editingId || generateId('item'),
       sku: sku.trim() || `SKU-${state.inventory.length + 101}`,
       barcode: barcode.trim(),
       name: name.trim(),
-      category: category.trim() || (kind === 'stock' ? (lang === 'ar' ? 'قطع غيار' : 'Spare Parts') : (lang === 'ar' ? 'خدمات' : 'Services')),
+      category:
+        category.trim() ||
+        (kind === 'stock'
+          ? lang === 'ar'
+            ? 'قطع غيار'
+            : 'Spare Parts'
+          : lang === 'ar'
+          ? 'خدمات'
+          : 'Services'),
       kind,
-      quantity: Number(quantity) || 0,
-      minStock: Number(minStock) || 0,
+      quantity: kind === 'service' ? 0 : Number(quantity) || 0,
+      minStock: kind === 'service' ? 0 : Number(minStock) || 0,
       costPrice: Number(costPrice) || 0,
-      salePrice: Number(salePrice) || 0,
+      salePrice: retailNum,
+      retailPrice: retailNum,
+      wholesalePrice: wholesaleNum,
+      bulkWholesalePrice: bulkNum,
+      vipPrice: vipNum,
       currency,
       updatedAt: new Date().toISOString().slice(0, 10),
     };
@@ -304,8 +332,8 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
                   onChange={(e) => setKind(e.target.value as ItemKind)}
                   className="w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
                 >
-                  <option value="stock">{lang === 'ar' ? 'صنف مخزني' : 'Stock Item'}</option>
-                  <option value="service">{lang === 'ar' ? 'صنف خدمي' : 'Service Item'}</option>
+                  <option value="stock">{t(lang, 'itemKindStock')}</option>
+                  <option value="service">{t(lang, 'itemKindService')}</option>
                 </select>
               </div>
 
@@ -400,13 +428,49 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold">{t(lang, 'salePrice')}</label>
+                <label className="mb-1 block text-xs font-semibold">{t(lang, 'retailPriceLabel')}</label>
                 <input
                   type="number"
                   step="any"
                   min={0}
-                  value={salePrice}
-                  onChange={(e) => setSalePrice(e.target.value)}
+                  value={retailPrice}
+                  onChange={(e) => setRetailPrice(e.target.value)}
+                  className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold">{t(lang, 'wholesalePriceLabel')}</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={wholesalePrice}
+                  onChange={(e) => setWholesalePrice(e.target.value)}
+                  className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold">{t(lang, 'bulkWholesalePriceLabel')}</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={bulkWholesalePrice}
+                  onChange={(e) => setBulkWholesalePrice(e.target.value)}
+                  className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold">{t(lang, 'vipPriceLabel')}</label>
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={vipPrice}
+                  onChange={(e) => setVipPrice(e.target.value)}
                   className="font-tabular w-full rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
                 />
               </div>
@@ -510,12 +574,8 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
                               }
                               className="rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-2 py-1 text-[11px] font-bold dark:bg-[#140B0E] disabled:opacity-70"
                             >
-                              <option value="stock">
-                                {lang === 'ar' ? 'صنف مخزني' : 'Stock Item'}
-                              </option>
-                              <option value="service">
-                                {lang === 'ar' ? 'صنف خدمي' : 'Service Item'}
-                              </option>
+                              <option value="stock">{t(lang, 'itemKindStock')}</option>
+                              <option value="service">{t(lang, 'itemKindService')}</option>
                             </select>
                           </td>
                           <td className="py-3 px-2">{it.category}</td>
@@ -536,8 +596,15 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
                           <td className="font-tabular py-3 px-2 text-end">
                             {formatAmount(it.costPrice, it.currency)}
                           </td>
-                          <td className="font-tabular py-3 px-2 text-end font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-                            {formatAmount(it.salePrice, it.currency)}
+                          <td className="font-tabular py-3 px-2 text-end">
+                            <div className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                              {formatAmount(it.retailPrice ?? it.salePrice, it.currency)}
+                            </div>
+                            <div className="text-[10px] text-neutral-500">
+                              {lang === 'ar' ? 'جملة:' : 'WS:'} {formatAmount(it.wholesalePrice ?? it.salePrice)} ·{' '}
+                              {lang === 'ar' ? 'ج.ج:' : 'BWS:'} {formatAmount(it.bulkWholesalePrice ?? it.salePrice)} ·{' '}
+                              VIP: {formatAmount(it.vipPrice ?? it.salePrice)}
+                            </div>
                           </td>
                           <td className="py-3 px-2">
                             <div className="flex justify-end gap-1">

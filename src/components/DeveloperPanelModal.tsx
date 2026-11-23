@@ -9,11 +9,13 @@ import {
   Lock,
   MessageCircle,
   PlayCircle,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   X,
 } from 'lucide-react';
-import { PlatformDownloadsGrid } from './QuickModals';
+import { openExternalSystemUrl, PlatformDownloadsGrid } from './QuickModals';
 import {
   DeviceTelemetryRecord,
   GlobalLicenseState,
@@ -26,11 +28,18 @@ import {
   verifyActivationKeyForDevice,
 } from '../db/storage';
 import {
+  detectCurrentPlatform,
   fetchAllCloudDevices,
   getLocalDeviceTelemetry,
   subscribeCloudDevices,
   updateRemotePaidModeConfig,
 } from '../firebase/client';
+import {
+  APP_VERSION,
+  checkForAppUpdates,
+  launchUpdateDownload,
+  UpdateCheckResult,
+} from '../utils/updates';
 
 interface AboutAndDevModalProps {
   open: boolean;
@@ -41,7 +50,7 @@ interface AboutAndDevModalProps {
   onUpdateLicenseState: (next: GlobalLicenseState) => void;
 }
 
-const DEV_SECRET_PIN = '7777';
+const DEV_SECRET_PIN = '771998moh';
 
 export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
   open,
@@ -62,11 +71,14 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
     getLocalDeviceTelemetry()
   );
 
-  // Key generator
+  // Key generator & update check
   const [targetDeviceId, setTargetDeviceId] = useState(currentDeviceId);
   const [selectedTier, setSelectedTier] = useState<LicenseTier>('yearly');
   const [generatedKey, setGeneratedKey] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [configSyncMsg, setConfigSyncMsg] = useState('');
 
   useEffect(() => {
     if (!devUnlocked) return;
@@ -104,11 +116,43 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
     }
   };
 
+  const pushRemoteConfig = async (nextState: GlobalLicenseState) => {
+    const synced = await updateRemotePaidModeConfig(
+      nextState.paidModeEnabled,
+      nextState.developerWhatsapp,
+      {
+        graceNoticeEnabled: Boolean(nextState.graceNoticeEnabled),
+        graceDeadlineDate: nextState.graceDeadlineDate ?? null,
+        graceBannerMessageAr: nextState.graceBannerMessageAr || '',
+        graceBannerMessageEn: nextState.graceBannerMessageEn || '',
+        earlyBirdOfferTextAr: nextState.earlyBirdOfferTextAr || '',
+        earlyBirdOfferTextEn: nextState.earlyBirdOfferTextEn || '',
+      }
+    );
+    setConfigSyncMsg(
+      synced
+        ? lang === 'ar'
+          ? 'تم الحفظ والمزامنة السحابية بنجاح'
+          : 'Saved & synced to cloud'
+        : lang === 'ar'
+        ? 'تم الحفظ محلياً (المزامنة السحابية تتطلب اتصالاً وحساب مطور)'
+        : 'Saved locally'
+    );
+    setTimeout(() => setConfigSyncMsg(''), 3000);
+  };
+
   const handleTogglePaidMode = async () => {
     const nextVal = !licenseState.paidModeEnabled;
     const nextState = { ...licenseState, paidModeEnabled: nextVal };
     onUpdateLicenseState(nextState);
-    await updateRemotePaidModeConfig(nextVal, nextState.developerWhatsapp);
+    await pushRemoteConfig(nextState);
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdates(true);
+    const res = await checkForAppUpdates(detectCurrentPlatform());
+    setUpdateResult(res);
+    setCheckingUpdates(false);
   };
 
   const handleGenerateKey = () => {
@@ -133,6 +177,7 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
   const byPlatform = {
     Android: devices.filter((d) => d.platform === 'Android').length,
     Windows: devices.filter((d) => d.platform === 'Windows').length,
+    Linux: devices.filter((d) => d.platform === 'Linux').length,
     iOS: devices.filter((d) => d.platform === 'iOS').length,
     'Smart TV': devices.filter((d) => d.platform === 'Smart TV').length,
     Web: devices.filter((d) => d.platform === 'Web').length,
@@ -175,17 +220,57 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                 ? 'نظام محاسبة وإدارة متكامل متعدد المنصات يعمل بدون إنترنت وبالمزامنة السحابية'
                 : 'Cross-Platform Bilingual Offline-First Accounting & Business Management System'}
             </p>
-            <div className="mt-2 font-tabular text-xs text-neutral-600 dark:text-neutral-300">
-              Device ID: <strong className="text-[#5C1120] dark:text-[#E5A93C]">{currentDeviceId}</strong>
+            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-neutral-600 dark:text-neutral-300">
+              <span className="font-tabular rounded-lg bg-[#F7E3B5]/60 px-2 py-0.5 font-bold text-[#5C1120]">
+                v{APP_VERSION}
+              </span>
+              <span className="font-tabular">
+                Device ID: <strong className="text-[#5C1120] dark:text-[#E5A93C]">{currentDeviceId}</strong>
+              </span>
             </div>
           </div>
 
-          {/* 1. Unified All-Platform Downloads Hub */}
+          {/* 1. Unified All-Platform Downloads Hub + Update Check */}
           <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-[#FCFAF7] p-4 dark:bg-[#140B0E]">
-            <h5 className="flex items-center gap-2 text-sm font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-              <Download className="h-4 w-4 text-[#C88A2E]" />
-              {t(lang, 'downloadsHubTitle')}
-            </h5>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h5 className="flex items-center gap-2 text-sm font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                <Download className="h-4 w-4 text-[#C88A2E]" />
+                {t(lang, 'downloadsHubTitle')}
+              </h5>
+              <button
+                type="button"
+                disabled={checkingUpdates}
+                onClick={() => void handleCheckUpdates()}
+                className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-3 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />
+                {checkingUpdates ? t(lang, 'checkingUpdatesMsg') : t(lang, 'checkUpdatesBtn')}
+              </button>
+            </div>
+            {updateResult && (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  updateResult.hasUpdate
+                    ? 'border-[#C88A2E] bg-[#F7E3B5]/45 text-[#5C1120] dark:bg-[#2B171D] dark:text-[#F7E3B5]'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300'
+                }`}
+              >
+                <span>
+                  {updateResult.hasUpdate
+                    ? `${t(lang, 'updateAvailableTitle')} (v${updateResult.latestVersion})`
+                    : `${t(lang, 'upToDateMsg')} (v${APP_VERSION})`}
+                </span>
+                {updateResult.hasUpdate && (
+                  <button
+                    type="button"
+                    onClick={() => launchUpdateDownload(updateResult.downloadUrl)}
+                    className="rounded-lg bg-[#5C1120] px-3 py-1 text-[11px] font-bold text-[#F7E3B5]"
+                  >
+                    {t(lang, 'downloadUpdateNow')}
+                  </button>
+                )}
+              </div>
+            )}
             <PlatformDownloadsGrid lang={lang} />
           </div>
 
@@ -291,7 +376,7 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                       {totalInstalls}
                     </div>
                     <div className="mt-1.5 text-[11px] text-neutral-500">
-                      Android: {byPlatform.Android} · Win: {byPlatform.Windows} · iOS: {byPlatform.iOS} · TV: {byPlatform['Smart TV']} · Web: {byPlatform.Web}
+                      Android: {byPlatform.Android} · Win: {byPlatform.Windows} · Linux: {byPlatform.Linux} · iOS: {byPlatform.iOS} · TV: {byPlatform['Smart TV']} · Web: {byPlatform.Web}
                     </div>
                   </div>
 
@@ -387,6 +472,105 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                   />
                 </div>
 
+                {/* Grace Period Advance Warning & Early-Bird VIP Offers */}
+                <div className="space-y-3 rounded-xl border border-[#C88A2E]/35 bg-white p-3.5 dark:bg-[#1D1014]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(licenseState.graceNoticeEnabled)}
+                        onChange={(e) =>
+                          onUpdateLicenseState({
+                            ...licenseState,
+                            graceNoticeEnabled: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 accent-[#5C1120]"
+                      />
+                      <Sparkles className="h-4 w-4 text-[#C88A2E]" />
+                      {t(lang, 'graceNoticeToggle')}
+                    </label>
+                    <input
+                      type="date"
+                      value={licenseState.graceDeadlineDate || ''}
+                      onChange={(e) =>
+                        onUpdateLicenseState({
+                          ...licenseState,
+                          graceDeadlineDate: e.target.value || null,
+                        })
+                      }
+                      aria-label={t(lang, 'graceDeadlineLabel')}
+                      className="font-tabular rounded-lg border border-[#C88A2E]/35 bg-[#FCFAF7] px-2.5 py-1 text-xs dark:bg-[#140B0E]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={licenseState.graceBannerMessageAr || ''}
+                      onChange={(e) =>
+                        onUpdateLicenseState({
+                          ...licenseState,
+                          graceBannerMessageAr: e.target.value,
+                        })
+                      }
+                      placeholder="نص تنبيه التحول المدفوع (عربي)"
+                      className="rounded-lg border border-[#C88A2E]/30 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                    />
+                    <input
+                      type="text"
+                      value={licenseState.graceBannerMessageEn || ''}
+                      onChange={(e) =>
+                        onUpdateLicenseState({
+                          ...licenseState,
+                          graceBannerMessageEn: e.target.value,
+                        })
+                      }
+                      placeholder="Advance Notice Message (English)"
+                      className="rounded-lg border border-[#C88A2E]/30 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                    />
+                    <input
+                      type="text"
+                      value={licenseState.earlyBirdOfferTextAr || ''}
+                      onChange={(e) =>
+                        onUpdateLicenseState({
+                          ...licenseState,
+                          earlyBirdOfferTextAr: e.target.value,
+                        })
+                      }
+                      placeholder="عرض باقات العملاء الأوائل المميزين (عربي)"
+                      className="rounded-lg border border-[#C88A2E]/30 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                    />
+                    <input
+                      type="text"
+                      value={licenseState.earlyBirdOfferTextEn || ''}
+                      onChange={(e) =>
+                        onUpdateLicenseState({
+                          ...licenseState,
+                          earlyBirdOfferTextEn: e.target.value,
+                        })
+                      }
+                      placeholder="Early-Bird VIP Packages Offer (English)"
+                      className="rounded-lg border border-[#C88A2E]/30 bg-[#FCFAF7] px-2.5 py-1.5 text-xs dark:bg-[#140B0E]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void pushRemoteConfig(licenseState)}
+                      className="rounded-lg bg-[#5C1120] px-3.5 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+                    >
+                      {lang === 'ar'
+                        ? 'حفظ ومزامنة إعدادات الفترة والإعلانات'
+                        : 'Save & Sync Grace Notice Settings'}
+                    </button>
+                    {configSyncMsg && (
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {configSyncMsg}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 {/* Activation Key Generator */}
                 <div className="border-t border-[#C88A2E]/20 pt-3">
                   <div className="mb-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]">
@@ -477,7 +661,7 @@ export const LicenseActivationGateModal: React.FC<{
         ? `مرحباً، أرغب في الحصول على كود تفعيل تطبيق ميزان سوفت لجهازي رقم: ${deviceId}`
         : `Hello, I would like to request a Mizan Soft activation key for Device ID: ${deviceId}`
     );
-    window.open(`https://wa.me/${cleanPhone}?text=${msg}`, '_blank', 'noopener,noreferrer');
+    openExternalSystemUrl(`https://wa.me/${cleanPhone}?text=${msg}`);
   };
 
   return (

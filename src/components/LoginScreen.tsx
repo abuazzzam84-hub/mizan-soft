@@ -147,11 +147,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         password,
         role: 'Admin' as const,
         displayName: displayName.trim() || cleanUser,
+        storageAccountId: `local_${cleanUser.toLowerCase()}`,
         createdAt: new Date().toISOString().slice(0, 10),
       };
       saveLocalAccount(created);
       onAuthenticated({
-        accountId: `local_${cleanUser.toLowerCase()}`,
+        accountId: created.storageAccountId,
         displayName: created.displayName,
         role: 'Admin',
         method: 'local_admin',
@@ -168,7 +169,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     );
     if (matched) {
       onAuthenticated({
-        accountId: `local_${matched.username.toLowerCase()}`,
+        accountId: matched.storageAccountId || `local_${matched.username.toLowerCase()}`,
         displayName: matched.displayName,
         role: matched.role,
         method: 'local_admin',

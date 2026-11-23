@@ -13,7 +13,7 @@
         },
         "platform": {
           "type": "string",
-          "enum": ["Android", "Windows", "iOS", "Smart TV", "Web"]
+          "enum": ["Android", "Windows", "Linux", "iOS", "Smart TV", "Web"]
         },
         "licenseStatus": {
           "type": "string",
@@ -39,7 +39,7 @@
     },
     "AppLicenseConfig": {
       "title": "AppLicenseConfig",
-      "description": "Global developer switch controlling paid activation mode.",
+      "description": "Global developer switch controlling paid activation mode and grace-period early-bird notices.",
       "type": "object",
       "properties": {
         "paidModeEnabled": {
@@ -48,6 +48,29 @@
         "developerWhatsapp": {
           "type": "string",
           "maxLength": 32
+        },
+        "graceNoticeEnabled": {
+          "type": "boolean"
+        },
+        "graceDeadlineDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "graceBannerMessageAr": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "graceBannerMessageEn": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "earlyBirdOfferTextAr": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "earlyBirdOfferTextEn": {
+          "type": "string",
+          "maxLength": 400
         },
         "updatedAt": {
           "type": "string",
