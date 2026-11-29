@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-web-pwa:
     name: Build Web & iOS/Smart-TV PWA
@@ -16,11 +19,6 @@ jobs:
           node-version: 22
       - run: npm install --legacy-peer-deps
       - run: npm run build
-      - name: Upload Web PWA Dist Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: mizan-soft-web-pwa-dist
-          path: dist/
 
   build-android:
     name: Build Android APK & AAB (Play Store, Samsung, Huawei AppGallery, Xiaomi)
@@ -84,7 +82,6 @@ jobs:
 
           npx cap sync android
 
-          # 1) Configure AndroidManifest.xml with CAMERA & hardware autofocus features
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           node -e "
             const fs = require('fs');
@@ -103,7 +100,6 @@ jobs:
             fs.writeFileSync('$MANIFEST', xml);
           "
 
-          # 2) Patch MainActivity.java for Runtime CAMERA Permission & WebChromeClient.onPermissionRequest()
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           if [ -n "$MAIN_ACT" ]; then
             cat << 'JAVAEOF' > "$MAIN_ACT"
@@ -155,7 +151,6 @@ jobs:
           JAVAEOF
           fi
 
-          # 3) Configure incremental versionCode/versionName in build.gradle for seamless updates without uninstalling
           PKG_VER=$(node -p "require('./package.json').version || '1.0.0'")
           NEXT_CODE=$((100 + ${{ github.run_number }}))
           BUILD_GRADLE="android/app/build.gradle"
@@ -192,11 +187,12 @@ jobs:
           "$ZIPALIGN" -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-aligned.apk
           "$APKSIGNER" sign --ks release.keystore --ks-pass "pass:$KS_PASS" --key-pass "pass:$K_PASS" --out app/build/outputs/apk/release/mizan-soft-release.apk app/build/outputs/apk/release/app-release-aligned.apk
           jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass "$KS_PASS" -keypass "$K_PASS" app/build/outputs/bundle/release/app-release.aab "$K_ALIAS"
-      - name: Upload Android APK & AAB
-        uses: actions/upload-artifact@v4
+      - name: Publish Android APK & AAB to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: mizan-soft-android-apk-aab
-          path: |
+          tag_name: v1.0.${{ github.run_number }}
+          name: Mizan Soft v1.0.${{ github.run_number }} (Circular Logo)
+          files: |
             android/app/build/outputs/apk/release/mizan-soft-release.apk
             android/app/build/outputs/bundle/release/app-release.aab
 
@@ -215,11 +211,12 @@ jobs:
         run: |
           npm install --no-save --legacy-peer-deps electron@22.3.27 electron-builder
           npx electron-builder --win nsis portable --x64 --ia32 --publish never --config.directories.output=release-win
-      - name: Upload Windows EXE Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Publish Windows EXE to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: mizan-soft-windows-x86-x64
-          path: release-win/*.exe
+          tag_name: v1.0.${{ github.run_number }}
+          name: Mizan Soft v1.0.${{ github.run_number }} (Circular Logo)
+          files: release-win/*.exe
 
   build-linux-desktop:
     name: Build Linux Desktop (AppImage & .deb)
@@ -236,10 +233,11 @@ jobs:
         run: |
           npm install --no-save --legacy-peer-deps electron@22.3.27 electron-builder
           npx electron-builder --linux AppImage deb --x64 --publish never --config.directories.output=release-linux
-      - name: Upload Linux Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Publish Linux Packages to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: mizan-soft-linux-desktop
-          path: |
+          tag_name: v1.0.${{ github.run_number }}
+          name: Mizan Soft v1.0.${{ github.run_number }} (Circular Logo)
+          files: |
             release-linux/*.AppImage
             release-linux/*.deb
