@@ -1,4 +1,4 @@
-Name: Mizan Soft Multi-Platform Build (Web PWA + Android APK/AAB + Windows EXE)
+name: Mizan Soft Multi-Platform Build (Web PWA + Android APK/AAB + Windows EXE)
 
 on:
   push:
