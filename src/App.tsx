@@ -190,16 +190,18 @@ export default function App() {
     loadGlobalLicenseState()
   );
 
-  // Weekly Debt Reminder due alert banner + App Update + Grace Period banners
+  // Weekly Debt Reminder due alert banner + App Update + Grace Period Popup (5s auto-dismiss)
   const [dueReminderBanner, setDueReminderBanner] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(false);
-  const [dismissedGraceBanner, setDismissedGraceBanner] = useState(false);
+  const [showGracePopup, setShowGracePopup] = useState(false);
+  const [gracePopupSeconds, setGracePopupSeconds] = useState(5);
 
   // Hydrate account-isolated database whenever authSession changes
   useEffect(() => {
     if (!authSession) {
       setState(null);
+      setShowGracePopup(false);
       return;
     }
     let active = true;
@@ -216,6 +218,17 @@ export default function App() {
       };
       setState(synced);
 
+      // Show 5-second Free Trial / Early-Bird Notice Popup right after login
+      const check = getLicenseStatus(licenseState, deviceId);
+      if (
+        licenseState.graceNoticeEnabled &&
+        !licenseState.paidModeEnabled &&
+        !check.isValidForPaidMode
+      ) {
+        setGracePopupSeconds(5);
+        setShowGracePopup(true);
+      }
+
       // Show Startup Restore/Backup prompt once if enabled in Settings
       if (synced.settings.autoBackupPromptOnOpenClose && !startupPromptShown) {
         setStartupPromptShown(true);
@@ -226,6 +239,22 @@ export default function App() {
       active = false;
     };
   }, [authSession?.accountId]);
+
+  // 5-second auto-dismiss timer for the Login Grace Notice Popup
+  useEffect(() => {
+    if (!showGracePopup) return;
+    const timer = window.setInterval(() => {
+      setGracePopupSeconds((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          setShowGracePopup(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [showGracePopup]);
 
   // Online / Offline connectivity listener
   useEffect(() => {
@@ -341,6 +370,10 @@ export default function App() {
   const handleUpdateLicenseState = (next: GlobalLicenseState) => {
     setLicenseState(next);
     saveGlobalLicenseState(next);
+    if (next.graceNoticeEnabled && !next.paidModeEnabled) {
+      setGracePopupSeconds(5);
+      setShowGracePopup(true);
+    }
   };
 
   // Show Login Screen if no session is active
@@ -364,7 +397,7 @@ export default function App() {
 
   if (!state) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FCFAF7] text-[#5C1120] dark:bg-[#140B0E] dark:text-[#F7E3B5]">
+      <div className="flex min-h-screen items-center justify-center bg-[#5C1120] text-[#F7E3B5] dark:bg-[#140B0E]">
         <div className="text-sm font-bold">Mizan Soft — ميزان سوفت...</div>
       </div>
     );
@@ -413,7 +446,6 @@ export default function App() {
     setAuthSession(null);
   };
 
-  // Explicit 0-safe Main Vault Opening Balance update
   const handleEditOpeningBalance = (currency: CurrencyCode, newAmount: number) => {
     commitState((prev) => ({
       ...prev,
@@ -542,7 +574,7 @@ export default function App() {
     try {
       window.close();
     } catch {
-      // Browser window close may be ignored inside iframe/tab; Safe Exit confirmation screen handles it cleanly.
+      // Ignored in browser tabs
     }
   };
 
@@ -592,15 +624,15 @@ export default function App() {
 
   if (safeExited) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FCFAF7] p-6 dark:bg-[#140B0E]">
-        <div className="w-full max-w-md rounded-2xl border border-[#C88A2E]/50 bg-white p-8 text-center shadow-lg dark:bg-[#1D1014]">
+      <div className="flex min-h-screen items-center justify-center bg-[#5C1120] p-6 dark:bg-[#140B0E]">
+        <div className="w-full max-w-md rounded-2xl border-2 border-[#C88A2E] bg-[#FFF9EB] p-8 text-center shadow-xl dark:bg-[#1D1014]">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-white">
             <CheckCircle2 className="h-8 w-8" />
           </div>
           <h1 className="mt-4 text-lg font-bold text-[#5C1120] dark:text-[#F7E3B5]">
             {t(lang, 'safeExitSuccessTitle')}
           </h1>
-          <p className="mt-2 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+          <p className="mt-2 text-xs leading-relaxed text-[#6E4715] dark:text-neutral-300">
             {t(lang, 'safeExitSuccessDesc')}
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
@@ -614,7 +646,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleExportBackup}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E]/50 py-2.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#C88A2E] py-2.5 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
             >
               <Download className="h-4 w-4" />
               {t(lang, 'downloadBackup')}
@@ -645,9 +677,9 @@ export default function App() {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FCFAF7] text-[#1E1416] dark:bg-[#140B0E] dark:text-[#F8F3EC]">
-      {/* Top Bar */}
-      <header className="no-print sticky top-0 z-30 border-b border-[#C88A2E]/35 bg-[#5C1120] text-white">
+    <div className="flex min-h-screen flex-col bg-[#5C1120] text-[#1E1416] dark:bg-[#140B0E] dark:text-[#F8F3EC]">
+      {/* Top Bar — Warm Gold & Burgundy */}
+      <header className="no-print sticky top-0 z-30 border-b-2 border-[#C88A2E] bg-[#FFF9EB] text-[#5C1120] shadow-md dark:bg-[#1D1014] dark:text-[#F7E3B5]">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-2.5">
           {/* Left/Start: Mobile menu trigger + Brand */}
           <div className="flex items-center gap-3 min-w-0">
@@ -655,7 +687,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Menu"
-              className="rounded-lg p-1.5 text-[#F7E3B5] hover:bg-white/10 lg:hidden"
+              className="rounded-lg p-1.5 text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-[#F7E3B5] lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -668,25 +700,25 @@ export default function App() {
               <img
                 src="./logo.png"
                 alt="Mizan Soft"
-                className="h-9 w-9 rounded-full border border-[#E5A93C] bg-white object-cover shrink-0"
+                className="h-9 w-9 rounded-full border-2 border-[#C88A2E] bg-white object-cover shrink-0 shadow-xs"
               />
-              <span className="truncate text-base font-bold text-[#F7E3B5] whitespace-nowrap">
+              <span className="truncate text-base font-extrabold text-[#5C1120] dark:text-[#F7E3B5] whitespace-nowrap">
                 {displayBrandName}
               </span>
             </button>
           </div>
 
-          {/* Center: 5 Main Tabs (Desktop & Smart TV) */}
+          {/* Center: Main Tabs (Desktop & Smart TV) */}
           <nav className="hidden lg:flex items-center gap-1">
             {mainTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setMainTab(tab.id)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap shrink-0 ${
                   mainTab === tab.id
-                    ? 'bg-[#E5A93C] text-[#4A0C18]'
-                    : 'text-[#F7E3B5]/90 hover:bg-white/10'
+                    ? 'bg-[#5C1120] text-[#F7E3B5] shadow-xs dark:bg-[#E5A93C] dark:text-[#4A0C18]'
+                    : 'text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-[#F7E3B5]/90 dark:hover:bg-white/10'
                 }`}
               >
                 {tab.icon}
@@ -695,12 +727,12 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Right/End: Instant AR/EN toggle + Theme + About + Backup + Safe Exit */}
+          {/* Right/End: Instant AR/EN toggle + Theme + About (i) + Backup + Safe Exit */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleToggleLanguage}
-              className="flex items-center gap-1.5 rounded-lg border border-[#E5A93C]/50 bg-[#7A1629] px-3 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#8E1B31] whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 rounded-lg border border-[#C88A2E] bg-[#5C1120] px-3 py-1.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] whitespace-nowrap shrink-0"
             >
               <Languages className="h-3.5 w-3.5" />
               {lang === 'ar' ? 'EN' : 'AR'}
@@ -710,7 +742,7 @@ export default function App() {
               type="button"
               onClick={handleToggleTheme}
               aria-label="Theme"
-              className="rounded-lg border border-[#E5A93C]/40 bg-[#7A1629] p-1.5 text-[#F7E3B5] hover:bg-[#8E1B31]"
+              className="rounded-lg border border-[#C88A2E] bg-[#5C1120] p-1.5 text-[#F7E3B5] hover:bg-[#7A1629]"
             >
               {state.settings.theme === 'dark' ? (
                 <Sun className="h-4 w-4" />
@@ -723,7 +755,7 @@ export default function App() {
               type="button"
               onClick={() => setShowAboutModal(true)}
               title={t(lang, 'aboutAppBtn')}
-              className="rounded-lg border border-[#E5A93C]/40 bg-[#7A1629] p-1.5 text-[#F7E3B5] hover:bg-[#8E1B31]"
+              className="rounded-lg border border-[#C88A2E] bg-[#5C1120] p-1.5 text-[#F7E3B5] hover:bg-[#7A1629]"
             >
               <Info className="h-4 w-4" />
             </button>
@@ -735,7 +767,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => void handleSafeExitRequest()}
-              className="flex items-center gap-1.5 rounded-lg bg-[#E5A93C] px-3 py-1.5 text-xs font-extrabold text-[#4A0C18] hover:bg-[#F7E3B5] whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 rounded-lg bg-[#E5A93C] px-3 py-1.5 text-xs font-extrabold text-[#4A0C18] hover:bg-[#C88A2E] hover:text-white whitespace-nowrap shrink-0 shadow-xs"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden md:inline">{t(lang, 'safeExit')}</span>
@@ -747,9 +779,9 @@ export default function App() {
 
       {/* Remote Update Available Banner */}
       {availableUpdate?.hasUpdate && !dismissedUpdate && (
-        <div className="no-print border-b border-[#C88A2E]/45 bg-emerald-50 px-4 py-2 text-xs dark:bg-emerald-950/40">
+        <div className="no-print border-b border-[#C88A2E] bg-[#FFF9EB] px-4 py-2 text-xs shadow-xs dark:bg-emerald-950/60">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+            <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-200">
               <Download className="h-4 w-4 text-emerald-600" />
               <span>
                 {t(lang, 'updateAvailableTitle')} (v{availableUpdate.latestVersion})
@@ -778,86 +810,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Grace Period Advance Warning & Remaining Days Countdown Banner */}
-      {licenseState.graceNoticeEnabled &&
-        !licenseState.paidModeEnabled &&
-        !licenseCheck.isValidForPaidMode &&
-        !dismissedGraceBanner && (
-          <div className="no-print border-b border-[#C88A2E]/50 bg-gradient-to-r from-[#5C1120] via-[#7A1629] to-[#5C1120] px-4 py-2 text-xs text-white">
-            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#E5A93C] shrink-0" />
-                <span className="font-bold text-[#F7E3B5]">
-                  {lang === 'ar'
-                    ? licenseState.graceBannerMessageAr
-                    : licenseState.graceBannerMessageEn}
-                </span>
-                {remainingGraceDays !== null && (
-                  <span
-                    className={`font-tabular inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-extrabold ${
-                      remainingGraceDays <= 3
-                        ? 'bg-red-600 text-white'
-                        : 'bg-black/30 text-[#E5A93C]'
-                    }`}
-                  >
-                    <Clock className="h-3 w-3" />
-                    {remainingGraceDays > 0
-                      ? lang === 'ar'
-                        ? `متبقي ${remainingGraceDays} ${remainingGraceDays === 1 ? 'يوم' : 'أيام'} على انتهاء الفترة المجانية`
-                        : `${remainingGraceDays} day(s) remaining in free trial`
-                      : lang === 'ar'
-                      ? 'انتهت الفترة المجانية — يرجى التفعيل قريباً'
-                      : 'Free period ended — please activate soon'}
-                  </span>
-                )}
-                {licenseState.graceDeadlineDate && (
-                  <span className="font-tabular rounded bg-black/25 px-2 py-0.5 text-[11px] font-bold text-[#E5A93C]">
-                    {t(lang, 'graceDeadlineLabel')}: {licenseState.graceDeadlineDate}
-                  </span>
-                )}
-                {(licenseState.earlyBirdOfferTextAr || licenseState.earlyBirdOfferTextEn) && (
-                  <span className="text-[11px] text-white/90">
-                    ·{' '}
-                    {lang === 'ar'
-                      ? licenseState.earlyBirdOfferTextAr
-                      : licenseState.earlyBirdOfferTextEn}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const cleanPhone = (licenseState.developerWhatsapp || '967774401339').replace(
-                      /[^0-9]/g,
-                      ''
-                    );
-                    const msg = encodeURIComponent(
-                      lang === 'ar'
-                        ? `مرحباً، أرغب بالاستفادة من باقات العملاء الأوائل المميزين لتطبيق ميزان سوفت (Device ID: ${deviceId})`
-                        : `Hello, I would like to claim an Early-Bird VIP package for Mizan Soft (Device ID: ${deviceId})`
-                    );
-                    openExternalSystemUrl(`https://wa.me/${cleanPhone}?text=${msg}`);
-                  }}
-                  className="rounded-lg bg-[#E5A93C] px-3 py-1 font-bold text-[#4A0C18] hover:bg-[#F7E3B5]"
-                >
-                  {lang === 'ar' ? 'اطلب باقة VIP المبكرة' : 'Claim Early-Bird VIP'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDismissedGraceBanner(true)}
-                  className="p-1 text-white/80 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
       {/* Scheduled Debt Reminder Banner */}
       {dueReminderBanner && (
-        <div className="no-print border-b border-[#C88A2E]/40 bg-[#F7E3B5]/50 px-4 py-2.5 text-xs dark:bg-[#2B171D]">
+        <div className="no-print border-b border-[#C88A2E] bg-[#FFF9EB] px-4 py-2.5 text-xs shadow-xs dark:bg-[#2B171D]">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold text-[#5C1120] dark:text-[#F7E3B5]">
               <BellRing className="h-4 w-4 text-[#C88A2E]" />
@@ -907,12 +862,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content Area with Desktop Sidebar */}
+      {/* Main Content Area */}
       <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-6 px-4 py-5 pb-24 lg:pb-8">
-        {/* Desktop Persistent Sidebar */}
-        <aside className="no-print hidden lg:flex w-60 shrink-0 flex-col justify-between rounded-2xl border border-[#C88A2E]/35 bg-white p-4 dark:bg-[#1D1014]">
+        {/* Desktop Persistent Sidebar — Warm Gold */}
+        <aside className="no-print hidden lg:flex w-60 shrink-0 flex-col justify-between rounded-2xl border-2 border-[#C88A2E] bg-[#FFF9EB] p-4 shadow-lg dark:bg-[#1D1014]">
           <div className="space-y-1">
-            <div className="mb-2 px-2 text-[11px] font-bold text-[#C88A2E]">
+            <div className="mb-2 px-2 text-[11px] font-extrabold text-[#5C1120] dark:text-[#C88A2E]">
               {t(lang, 'tabAccounting')}
             </div>
             {accountingSubTabs.map((sub) => (
@@ -925,8 +880,8 @@ export default function App() {
                 }}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors ${
                   mainTab === 'accounting' && accountingSub === sub.id
-                    ? 'bg-[#5C1120] text-[#F7E3B5]'
-                    : 'text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-300'
+                    ? 'bg-[#5C1120] text-[#F7E3B5] shadow-xs'
+                    : 'text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-300'
                 }`}
               >
                 {sub.icon}
@@ -934,11 +889,11 @@ export default function App() {
               </button>
             ))}
 
-            <div className="pt-2 border-t border-[#C88A2E]/15 mt-2 space-y-1">
+            <div className="pt-2 border-t border-[#C88A2E]/30 mt-2 space-y-1">
               <button
                 type="button"
                 onClick={() => setBackupModalMode('restore')}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-300"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-300"
               >
                 <HardDrive className="h-4 w-4 text-[#C88A2E]" />
                 <span className="truncate">{t(lang, 'backupRestoreCenter')}</span>
@@ -946,7 +901,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowAboutModal(true)}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-300"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-300"
               >
                 <Info className="h-4 w-4 text-[#C88A2E]" />
                 <span className="truncate">{t(lang, 'aboutAppBtn')}</span>
@@ -954,11 +909,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="space-y-2 border-t border-[#C88A2E]/20 pt-3">
+          <div className="space-y-2 border-t border-[#C88A2E]/30 pt-3">
             <button
               type="button"
               onClick={() => void handleSwitchAccount()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E]/40 px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#F7E3B5]/30 dark:text-[#F7E3B5]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E] px-3 py-2 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-[#F7E3B5]"
             >
               <UserCheck className="h-4 w-4" />
               {t(lang, 'switchAccountBtn')}
@@ -966,7 +921,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => void handleSafeExitRequest()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#5C1120]/30 bg-[#5C1120]/5 px-3 py-2.5 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120] hover:text-[#F7E3B5] transition-colors dark:border-[#E5A93C]/30 dark:text-[#F7E3B5]"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5C1120] px-3 py-2.5 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] transition-colors"
             >
               <LogOut className="h-4 w-4" />
               {t(lang, 'safeExit')}
@@ -1084,16 +1039,16 @@ export default function App() {
           {mainTab === 'accounting' && (
             <div className="space-y-5">
               {/* Accounting Sub-navigation Bar */}
-              <div className="no-print flex flex-wrap gap-1.5 rounded-2xl border border-[#C88A2E]/35 bg-white p-2 dark:bg-[#1D1014]">
+              <div className="no-print flex flex-wrap gap-1.5 rounded-2xl border-2 border-[#C88A2E] bg-[#FFF9EB] p-2 shadow-md dark:bg-[#1D1014]">
                 {accountingSubTabs.map((sub) => (
                   <button
                     key={sub.id}
                     type="button"
                     onClick={() => setAccountingSub(sub.id)}
-                    className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                    className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition-colors ${
                       accountingSub === sub.id
                         ? 'bg-[#5C1120] text-[#F7E3B5]'
-                        : 'text-neutral-700 hover:bg-[#F7E3B5]/30 dark:text-neutral-300'
+                        : 'text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-300'
                     }`}
                   >
                     {sub.icon}
@@ -1266,16 +1221,16 @@ export default function App() {
       </div>
 
       {/* Mobile Bottom 6-Tab Navigation Bar */}
-      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#C88A2E]/35 bg-white/95 backdrop-blur-xs lg:hidden dark:bg-[#1D1014]/95">
+      <nav className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t-2 border-[#C88A2E] bg-[#FFF9EB] shadow-lg lg:hidden dark:bg-[#1D1014]">
         {mainTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setMainTab(tab.id)}
-            className={`flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-bold ${
+            className={`flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-extrabold ${
               mainTab === tab.id
-                ? 'text-[#5C1120] dark:text-[#E5A93C]'
-                : 'text-neutral-500 dark:text-neutral-400'
+                ? 'bg-[#5C1120] text-[#F7E3B5] dark:bg-transparent dark:text-[#E5A93C]'
+                : 'text-[#5C1120] dark:text-neutral-400'
             }`}
           >
             {tab.icon}
@@ -1287,21 +1242,21 @@ export default function App() {
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex bg-black/60 lg:hidden">
-          <div className="flex h-full w-72 flex-col justify-between bg-white p-5 dark:bg-[#1D1014]">
+          <div className="flex h-full w-72 flex-col justify-between border-e-2 border-[#C88A2E] bg-[#FFF9EB] p-5 dark:bg-[#1D1014]">
             <div>
-              <div className="flex items-center justify-between border-b border-[#C88A2E]/25 pb-3">
+              <div className="flex items-center justify-between border-b border-[#C88A2E]/40 pb-3">
                 <div className="flex items-center gap-2">
                   <img
                     src="./logo.png"
                     alt="Mizan Soft"
-                    className="h-7 w-7 rounded-full border border-[#E5A93C] bg-white object-cover"
+                    className="h-7 w-7 rounded-full border border-[#C88A2E] bg-white object-cover"
                   />
-                  <span className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  <span className="font-extrabold text-[#5C1120] dark:text-[#F7E3B5]">
                     {displayBrandName}
                   </span>
                 </div>
                 <button type="button" onClick={() => setMobileMenuOpen(false)}>
-                  <X className="h-5 w-5" />
+                  <X className="h-5 w-5 text-[#5C1120] dark:text-white" />
                 </button>
               </div>
               <div className="mt-4 space-y-1">
@@ -1314,7 +1269,7 @@ export default function App() {
                       setAccountingSub(sub.id);
                       setMobileMenuOpen(false);
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-200"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-200"
                   >
                     {sub.icon}
                     {sub.label}
@@ -1326,7 +1281,7 @@ export default function App() {
                     setMobileMenuOpen(false);
                     setBackupModalMode('restore');
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-200"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-200"
                 >
                   <HardDrive className="h-4 w-4 text-[#C88A2E]" />
                   {t(lang, 'backupRestoreCenter')}
@@ -1337,7 +1292,7 @@ export default function App() {
                     setMobileMenuOpen(false);
                     setShowAboutModal(true);
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-neutral-700 hover:bg-[#F7E3B5]/25 dark:text-neutral-200"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-[#5C1120] hover:bg-[#5C1120]/10 dark:text-neutral-200"
                 >
                   <Info className="h-4 w-4 text-[#C88A2E]" />
                   {t(lang, 'aboutAppBtn')}
@@ -1345,7 +1300,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-[#C88A2E]/25 pt-4">
+            <div className="space-y-2 border-t border-[#C88A2E]/40 pt-4">
               <PWAInstallButton lang={lang} />
               <button
                 type="button"
@@ -1353,7 +1308,7 @@ export default function App() {
                   setMobileMenuOpen(false);
                   void handleSwitchAccount();
                 }}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E]/40 py-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#C88A2E] py-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
               >
                 <UserCheck className="h-4 w-4" />
                 {t(lang, 'switchAccountBtn')}
@@ -1372,6 +1327,100 @@ export default function App() {
             </div>
           </div>
           <div className="flex-1" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* 5-Second Auto-Dismissing Free Trial & Early-Bird VIP Popup after Login */}
+      {showGracePopup && (
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-lg rounded-3xl border-2 border-[#E5A93C] bg-gradient-to-br from-[#5C1120] via-[#6B1325] to-[#3B0913] p-6 text-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E5A93C]/35 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5A93C] text-[#4A0C18]">
+                  <Sparkles className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-[#F7E3B5]">
+                    {lang === 'ar' ? 'تنويه هام لمستخدمي ميزان سوفت' : 'Important Notice for Mizan Soft Users'}
+                  </h3>
+                  <span className="text-[11px] font-semibold text-[#F7E3B5]/80">
+                    {lang === 'ar'
+                      ? `تُغلق هذه الرسالة تلقائياً خلال ${gracePopupSeconds} ثوانٍ`
+                      : `Auto-closing in ${gracePopupSeconds}s`}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGracePopup(false)}
+                className="rounded-lg bg-white/10 p-1.5 text-[#F7E3B5] hover:bg-white/20"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs leading-relaxed text-white/95">
+              <p className="font-bold text-sm text-[#F7E3B5]">
+                {lang === 'ar'
+                  ? licenseState.graceBannerMessageAr ||
+                    'تطبيق ميزان سوفت متاح مجاناً خلال الفترة الحالية لتجربة النظام والاستفادة من مميزاته، وبعد انتهاء الفترة المجانية سيتم الانتقال إلى نظام الاشتراكات المدفوعة.'
+                  : licenseState.graceBannerMessageEn}
+              </p>
+
+              <div className="rounded-2xl border border-[#E5A93C]/40 bg-black/25 p-3.5">
+                <div className="font-extrabold text-[#E5A93C]">
+                  {lang === 'ar' ? '🎁 ميزة خاصة للمستخدمين الأوائل:' : '🎁 Special Early-Bird Benefit:'}
+                </div>
+                <p className="mt-1 text-white/90">
+                  {lang === 'ar'
+                    ? licenseState.earlyBirdOfferTextAr ||
+                      'سيحصل جميع المستخدمين الأوائل والعملاء الذين ينضمون خلال الفترة المجانية على خصم خاص على رسوم الاشتراك مستقبلاً تقديراً لثقتكم ودعمكم لنا منذ البداية.'
+                    : licenseState.earlyBirdOfferTextEn}
+                </p>
+              </div>
+
+              {remainingGraceDays !== null && (
+                <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#E5A93C] px-3 py-1 text-xs font-extrabold text-[#4A0C18]">
+                  <Clock className="h-3.5 w-3.5" />
+                  {remainingGraceDays > 0
+                    ? lang === 'ar'
+                      ? `متبقي ${remainingGraceDays} يوم على انتهاء الفترة المجانية`
+                      : `${remainingGraceDays} day(s) remaining`
+                    : lang === 'ar'
+                    ? 'الفترة المجانية شارفت على الانتهاء'
+                    : 'Free period ending soon'}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5A93C]/35 pt-3.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanPhone = (licenseState.developerWhatsapp || '967774401339').replace(
+                    /[^0-9]/g,
+                    ''
+                  );
+                  const msg = encodeURIComponent(
+                    lang === 'ar'
+                      ? `مرحباً، أرغب بالاستفادة من باقات العملاء الأوائل المميزين لتطبيق ميزان سوفت (Device ID: ${deviceId})`
+                      : `Hello, I would like to claim an Early-Bird VIP package for Mizan Soft (Device ID: ${deviceId})`
+                  );
+                  openExternalSystemUrl(`https://wa.me/${cleanPhone}?text=${msg}`);
+                }}
+                className="rounded-xl bg-[#E5A93C] px-4 py-2 text-xs font-extrabold text-[#4A0C18] hover:bg-[#F7E3B5]"
+              >
+                {lang === 'ar' ? 'احجز باقة العملاء الأوائل (واتساب)' : 'Claim Early-Bird VIP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowGracePopup(false)}
+                className="rounded-xl border border-white/30 px-4 py-2 text-xs font-bold text-white hover:bg-white/10"
+              >
+                {lang === 'ar' ? `متابعة (${gracePopupSeconds})` : `Continue (${gracePopupSeconds})`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
