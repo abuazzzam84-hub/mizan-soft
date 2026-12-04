@@ -1,4 +1,4 @@
-name: Mizan Soft Multi-Platform Build (Web PWA + Android APK/AAB + Windows EXE)
+Name: Mizan Soft Multi-Platform Build (Web PWA + Android APK/AAB + Windows EXE)
 
 on:
   push:
@@ -17,6 +17,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Generate Circular Brand Icons from public/logo.png
+        run: |
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          if [ -f "public/logo.png" ]; then
+            convert public/logo.png -resize 1024x1024 -fuzz 10% -fill none -draw "color 0,0 floodfill" -draw "color 1023,0 floodfill" -draw "color 0,1023 floodfill" -draw "color 1023,1023 floodfill" PNG32:public/logo.png
+            convert public/logo.png -resize 192x192 PNG32:public/pwa-192x192.png
+            convert public/logo.png -resize 512x512 PNG32:public/pwa-512x512.png
+            convert public/logo.png -resize 512x512 PNG32:public/pwa-maskable-512x512.png
+            convert public/logo.png -resize 180x180 PNG32:public/apple-touch-icon.png
+            convert public/logo.png -resize 512x512 PNG32:public/android-foreground.png
+          fi
       - run: npm install --legacy-peer-deps
       - run: npm run build
 
@@ -33,6 +44,17 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Prepare Circular Icons for Android
+        run: |
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          if [ -f "public/logo.png" ]; then
+            convert public/logo.png -resize 1024x1024 -fuzz 10% -fill none -draw "color 0,0 floodfill" -draw "color 1023,0 floodfill" -draw "color 0,1023 floodfill" -draw "color 1023,1023 floodfill" PNG32:public/logo.png
+            convert public/logo.png -resize 192x192 PNG32:public/pwa-192x192.png
+            convert public/logo.png -resize 512x512 PNG32:public/pwa-512x512.png
+            convert public/logo.png -resize 512x512 PNG32:public/pwa-maskable-512x512.png
+            convert public/logo.png -resize 180x180 PNG32:public/apple-touch-icon.png
+            convert public/logo.png -resize 512x512 PNG32:public/android-foreground.png
+          fi
       - run: npm install --legacy-peer-deps
       - run: npm run build
       - name: Install Capacitor & Generate Android Project + Official Launcher Icons
@@ -40,8 +62,6 @@ jobs:
           npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "Mizan Soft" "com.mizansoft.accounting" --web-dir=dist || true
           npx cap add android || true
-
-          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
 
           RES_DIR="android/app/src/main/res"
           rm -f "$RES_DIR"/drawable*/ic_launcher_foreground.xml "$RES_DIR"/drawable*/ic_launcher_background.xml "$RES_DIR"/mipmap-anydpi*/ic_launcher*.xml
@@ -205,6 +225,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Generate Windows Circular .ico & .png from public/logo.png
+        shell: bash
+        run: |
+          if [ -f "public/logo.png" ]; then
+            magick public/logo.png -resize 1024x1024 -fuzz 10% -fill none -draw "color 0,0 floodfill" -draw "color 1023,0 floodfill" -draw "color 0,1023 floodfill" -draw "color 1023,1023 floodfill" PNG32:public/logo.png
+            magick public/logo.png -resize 192x192 PNG32:public/pwa-192x192.png
+            magick public/logo.png -resize 512x512 PNG32:public/pwa-512x512.png
+            magick public/logo.png -resize 512x512 PNG32:public/pwa-maskable-512x512.png
+            magick public/logo.png -resize 180x180 PNG32:public/apple-touch-icon.png
+            magick public/logo.png -resize 512x512 PNG32:electron/icon.png
+            magick public/logo.png -define icon:auto-resize=256,128,64,48,32,16 electron/icon.ico
+          fi
       - run: npm install --legacy-peer-deps
       - run: npm run build
       - name: Package Windows NSIS & Portable EXE (ia32 32-bit & x64 64-bit)
@@ -227,6 +259,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Generate Linux Circular Icon from public/logo.png
+        run: |
+          command -v convert >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          if [ -f "public/logo.png" ]; then
+            convert public/logo.png -resize 1024x1024 -fuzz 10% -fill none -draw "color 0,0 floodfill" -draw "color 1023,0 floodfill" -draw "color 0,1023 floodfill" -draw "color 1023,1023 floodfill" PNG32:public/logo.png
+            convert public/logo.png -resize 192x192 PNG32:public/pwa-192x192.png
+            convert public/logo.png -resize 512x512 PNG32:public/pwa-512x512.png
+            convert public/logo.png -resize 512x512 PNG32:public/pwa-maskable-512x512.png
+            convert public/logo.png -resize 180x180 PNG32:public/apple-touch-icon.png
+            convert public/logo.png -resize 512x512 PNG32:electron/icon.png
+          fi
       - run: npm install --legacy-peer-deps
       - run: npm run build
       - name: Package Linux AppImage & Deb
