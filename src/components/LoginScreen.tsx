@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Download,
+  Fingerprint,
   KeyRound,
   Languages,
   Phone,
@@ -28,6 +29,9 @@ interface LoginScreenProps {
   onAuthenticated: (session: AuthSession) => void;
 }
 
+const BIOMETRIC_SESSION_KEY = 'mizan_soft_biometric_session_v1';
+const BIOMETRIC_CRED_KEY = 'mizan_soft_biometric_cred_v1';
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   lang,
   onToggleLang,
@@ -52,7 +56,97 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [busyGoogle, setBusyGoogle] = useState(false);
+  const [busyBiometric, setBusyBiometric] = useState(false);
   const [showDownloads, setShowDownloads] = useState(false);
+
+  const savedBiometricSession = useMemo<AuthSession | null>(() => {
+    try {
+      const raw = localStorage.getItem(BIOMETRIC_SESSION_KEY);
+      return raw ? (JSON.parse(raw) as AuthSession) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const completeLoginWithBiometricSave = async (session: AuthSession) => {
+    try {
+      localStorage.setItem(BIOMETRIC_SESSION_KEY, JSON.stringify(session));
+      if (
+        typeof window !== 'undefined' &&
+        window.PublicKeyCredential &&
+        !localStorage.getItem(BIOMETRIC_CRED_KEY)
+      ) {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const userId = new TextEncoder().encode(session.accountId);
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            challenge,
+            rp: { name: 'Mizan Soft' },
+            user: {
+              id: userId,
+              name: session.displayName,
+              displayName: session.displayName,
+            },
+            pubKeyCredParams: [
+              { type: 'public-key', alg: -7 },
+              { type: 'public-key', alg: -257 },
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: 'platform',
+              userVerification: 'required',
+            },
+            timeout: 30000,
+          },
+        });
+        if (cred) {
+          localStorage.setItem(BIOMETRIC_CRED_KEY, cred.id);
+        }
+      }
+    } catch {
+      // Ignore if device has no hardware biometric sensor; session is still saved
+    }
+    onAuthenticated(session);
+  };
+
+  const handleBiometricLogin = async () => {
+    setErrorMsg('');
+    if (!savedBiometricSession) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'يرجى تسجيل الدخول مرة واحدة أولاً بكلمة المرور لتفعيل الدخول بالبصمة.'
+          : 'Please sign in once with your password first to enroll biometric login.'
+      );
+      return;
+    }
+
+    setBusyBiometric(true);
+    try {
+      if (typeof window !== 'undefined' && window.PublicKeyCredential) {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        await navigator.credentials.get({
+          publicKey: {
+            challenge,
+            userVerification: 'required',
+            timeout: 30000,
+          },
+        });
+      }
+      onAuthenticated({
+        ...savedBiometricSession,
+        mode,
+      });
+    } catch {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'لم يتم التحقق من البصمة أو تم الإلغاء. حاول مجدداً أو ادخل بكلمة المرور.'
+          : 'Biometric verification cancelled or failed. Try again or use password.'
+      );
+    } finally {
+      setBusyBiometric(false);
+    }
+  };
 
   const filteredCountries = useMemo(() => {
     const q = countrySearch.trim().toLowerCase();
@@ -79,7 +173,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     setBusyGoogle(true);
     try {
       const { user } = await googleSignInWithDrive();
-      onAuthenticated({
+      await completeLoginWithBiometricSave({
         accountId: `google_${user.uid}`,
         displayName: user.displayName || user.email || 'Google User',
         role: 'Admin',
@@ -98,7 +192,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     }
   };
 
-  const handlePhoneLogin = (e: React.FormEvent) => {
+  const handlePhoneLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const digits = phoneNumber.replace(/[^0-9]/g, '');
@@ -109,7 +203,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
     const fullPhone = `${selectedDial}${digits}`;
-    onAuthenticated({
+    await completeLoginWithBiometricSave({
       accountId: `phone_${fullPhone.replace('+', '')}`,
       displayName: fullPhone,
       role: 'Admin',
@@ -119,7 +213,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     });
   };
 
-  const handleLocalAdminSubmit = (e: React.FormEvent) => {
+  const handleLocalAdminSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     const cleanUser = username.trim();
@@ -151,7 +245,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         createdAt: new Date().toISOString().slice(0, 10),
       };
       saveLocalAccount(created);
-      onAuthenticated({
+      await completeLoginWithBiometricSave({
         accountId: created.storageAccountId,
         displayName: created.displayName,
         role: 'Admin',
@@ -161,14 +255,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    // Standard login (supports default quick Admin 1234 if no custom accounts exist yet)
     const matched = accounts.find(
       (a) =>
         a.username.toLowerCase() === cleanUser.toLowerCase() &&
         a.password === password
     );
     if (matched) {
-      onAuthenticated({
+      await completeLoginWithBiometricSave({
         accountId: matched.storageAccountId || `local_${matched.username.toLowerCase()}`,
         displayName: matched.displayName,
         role: matched.role,
@@ -183,7 +276,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       cleanUser.toLowerCase() === 'admin' &&
       password === '1234'
     ) {
-      onAuthenticated({
+      await completeLoginWithBiometricSave({
         accountId: 'default',
         displayName: 'Admin',
         role: 'Admin',
@@ -245,9 +338,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="mt-5 flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#F7E3B5] to-[#C88A2E] text-xl font-extrabold text-[#4A0C18] shrink-0">
-              M
-            </div>
+            <img
+              src="./logo.png"
+              alt="Mizan Soft"
+              className="h-14 w-14 rounded-full border-2 border-[#E5A93C] bg-white object-cover shadow-md shrink-0"
+            />
             <div>
               <h1 className="text-xl font-bold text-[#F7E3B5]">{t(lang, 'loginWelcomeTitle')}</h1>
               <p className="mt-0.5 text-xs text-white/80">{t(lang, 'loginSubtitle')}</p>
@@ -471,8 +566,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </form>
           )}
 
+          {/* Biometric Fingerprint / Face Unlock Button */}
+          <div className="pt-1">
+            <button
+              type="button"
+              disabled={busyBiometric}
+              onClick={handleBiometricLogin}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#E5A93C] bg-gradient-to-r from-[#5C1120] to-[#7A1629] px-4 py-3 text-xs font-bold text-[#F7E3B5] shadow-sm hover:opacity-95 disabled:opacity-50"
+            >
+              <Fingerprint className="h-4 w-4 text-[#E5A93C]" />
+              <span>
+                {savedBiometricSession
+                  ? lang === 'ar'
+                    ? `الدخول السريع بالبصمة (${savedBiometricSession.displayName})`
+                    : `Quick Biometric Login (${savedBiometricSession.displayName})`
+                  : lang === 'ar'
+                  ? 'الدخول بالبصمة (سجّل الدخول أولاً لتفعيلها)'
+                  : 'Biometric Login (Sign in once to activate)'}
+              </span>
+            </button>
+          </div>
+
           {/* Multi-Platform Downloads Hub Shortcut on Login Screen */}
-          <div className="mt-5 border-t border-[#C88A2E]/25 pt-4">
+          <div className="mt-4 border-t border-[#C88A2E]/25 pt-4">
             <button
               type="button"
               onClick={() => setShowDownloads((v) => !v)}
