@@ -4,6 +4,7 @@ import {
   BellRing,
   BookOpen,
   CheckCircle2,
+  Clock,
   Download,
   FileBarChart2,
   FileText,
@@ -146,6 +147,14 @@ function getLicenseStatus(
     }
   }
   return { status: 'free', isValidForPaidMode: false };
+}
+
+function getRemainingGraceDays(deadlineDate?: string): number | null {
+  if (!deadlineDate) return null;
+  const target = new Date(`${deadlineDate}T23:59:59`).getTime();
+  if (Number.isNaN(target)) return null;
+  const diffMs = target - Date.now();
+  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 }
 
 export default function App() {
@@ -369,6 +378,7 @@ export default function App() {
   const licenseCheck = getLicenseStatus(licenseState, deviceId);
   const requiresLicenseActivation =
     licenseState.paidModeEnabled && !licenseCheck.isValidForPaidMode;
+  const remainingGraceDays = getRemainingGraceDays(licenseState.graceDeadlineDate);
 
   const handleToggleLanguage = () => {
     const nextLang: Language = lang === 'ar' ? 'en' : 'ar';
@@ -655,9 +665,11 @@ export default function App() {
               onClick={() => setMainTab('home')}
               className="flex items-center gap-2.5 text-start min-w-0"
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#F7E3B5] to-[#C88A2E] text-xs font-extrabold text-[#4A0C18] shrink-0">
-                M
-              </div>
+              <img
+                src="./logo.png"
+                alt="Mizan Soft"
+                className="h-9 w-9 rounded-full border border-[#E5A93C] bg-white object-cover shrink-0"
+              />
               <span className="truncate text-base font-bold text-[#F7E3B5] whitespace-nowrap">
                 {displayBrandName}
               </span>
@@ -766,7 +778,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Grace Period Advance Warning & Early-Bird VIP Packages Banner */}
+      {/* Grace Period Advance Warning & Remaining Days Countdown Banner */}
       {licenseState.graceNoticeEnabled &&
         !licenseState.paidModeEnabled &&
         !licenseCheck.isValidForPaidMode &&
@@ -780,6 +792,24 @@ export default function App() {
                     ? licenseState.graceBannerMessageAr
                     : licenseState.graceBannerMessageEn}
                 </span>
+                {remainingGraceDays !== null && (
+                  <span
+                    className={`font-tabular inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-extrabold ${
+                      remainingGraceDays <= 3
+                        ? 'bg-red-600 text-white'
+                        : 'bg-black/30 text-[#E5A93C]'
+                    }`}
+                  >
+                    <Clock className="h-3 w-3" />
+                    {remainingGraceDays > 0
+                      ? lang === 'ar'
+                        ? `متبقي ${remainingGraceDays} ${remainingGraceDays === 1 ? 'يوم' : 'أيام'} على انتهاء الفترة المجانية`
+                        : `${remainingGraceDays} day(s) remaining in free trial`
+                      : lang === 'ar'
+                      ? 'انتهت الفترة المجانية — يرجى التفعيل قريباً'
+                      : 'Free period ended — please activate soon'}
+                  </span>
+                )}
                 {licenseState.graceDeadlineDate && (
                   <span className="font-tabular rounded bg-black/25 px-2 py-0.5 text-[11px] font-bold text-[#E5A93C]">
                     {t(lang, 'graceDeadlineLabel')}: {licenseState.graceDeadlineDate}
@@ -1260,9 +1290,16 @@ export default function App() {
           <div className="flex h-full w-72 flex-col justify-between bg-white p-5 dark:bg-[#1D1014]">
             <div>
               <div className="flex items-center justify-between border-b border-[#C88A2E]/25 pb-3">
-                <span className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-                  {displayBrandName}
-                </span>
+                <div className="flex items-center gap-2">
+                  <img
+                    src="./logo.png"
+                    alt="Mizan Soft"
+                    className="h-7 w-7 rounded-full border border-[#E5A93C] bg-white object-cover"
+                  />
+                  <span className="font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                    {displayBrandName}
+                  </span>
+                </div>
                 <button type="button" onClick={() => setMobileMenuOpen(false)}>
                   <X className="h-5 w-5" />
                 </button>
