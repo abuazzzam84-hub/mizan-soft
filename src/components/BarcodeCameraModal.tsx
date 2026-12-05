@@ -70,13 +70,11 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
         });
       }
 
-      // Never force exact: "environment"; always use { ideal: facingMode } first
       candidates.push({
         video: { facingMode: { ideal: facingMode } },
         audio: false,
       });
 
-      // Fallback to any enumerated camera device
       for (const dev of available) {
         if (dev.deviceId) {
           candidates.push({
@@ -86,7 +84,6 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
         }
       }
 
-      // Ultimate generic fallback (works on Smart TVs, Electron webcams, Linux UVC)
       candidates.push({ video: true, audio: false });
 
       let lastErr: unknown = null;
@@ -118,7 +115,6 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
           return;
         }
 
-        // Refresh device labels after permission has been granted
         try {
           const updatedAll = await navigator.mediaDevices.enumerateDevices();
           const updatedVideo = updatedAll.filter((d) => d.kind === 'videoinput');
@@ -135,7 +131,6 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
         const videoEl = videoRef.current;
         if (!videoEl) return;
 
-        // Prevent iOS Safari / Android WebView / Smart TV gray play button
         videoEl.setAttribute('playsinline', 'true');
         videoEl.setAttribute('webkit-playsinline', 'true');
         videoEl.muted = true;
@@ -143,7 +138,6 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
         videoEl.srcObject = stream;
         await videoEl.play().catch(() => undefined);
 
-        // Try native BarcodeDetector first if available (hardware accelerated)
         const NativeBarcodeDetector = (
           window as unknown as {
             BarcodeDetector?: new (opts: { formats: string[] }) => {
@@ -183,7 +177,6 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
           };
           rafId = requestAnimationFrame(() => void tick());
         } else {
-          // Cross-platform ZXing fallback (Safari / iOS / Electron Desktop / Linux / Smart TV)
           const reader = new BrowserMultiFormatReader();
           zxingControls = await reader.decodeFromStream(stream, videoEl, (result) => {
             if (result && active) {
@@ -280,7 +273,9 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
           {activeCameraLabel && (
             <div className="truncate text-center text-[11px] text-neutral-500 dark:text-neutral-400">
               {activeCameraLabel}
-              {videoDevices.length > 1 ? ` (${(selectedDeviceIndex >= 0 ? selectedDeviceIndex : 0) + 1}/${videoDevices.length})` : ''}
+              {videoDevices.length > 1
+                ? ` (${(selectedDeviceIndex >= 0 ? selectedDeviceIndex : 0) + 1}/${videoDevices.length})`
+                : ''}
             </div>
           )}
 
@@ -314,13 +309,4 @@ export const BarcodeCameraModal: React.FC<BarcodeCameraModalProps> = ({
             </div>
             <button
               type="submit"
-              className="rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] whitespace-nowrap shrink-0"
-            >
-              {t(lang, 'add')}
-            </button>
-          </form>
-        </div>
-      </div>
-    </div>
-  );
-};
+              className="rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#
