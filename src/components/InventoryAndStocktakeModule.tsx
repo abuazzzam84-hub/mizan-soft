@@ -66,7 +66,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
   const branches = state.branches && state.branches.length > 0 ? state.branches : [];
   const defaultBranchId = state.settings.activeBranchId || branches[0]?.id || 'branch-main';
 
-  // Inventory Item Form State
   const [editingId, setEditingId] = useState<string | null>(null);
   const [kind, setKind] = useState<ItemKind>('stock');
   const [name, setName] = useState('');
@@ -87,7 +86,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [cameraTarget, setCameraTarget] = useState<'form' | 'search' | null>(null);
 
-  // Stock Transfer State
   const [fromBranchId, setFromBranchId] = useState(branches[0]?.id || defaultBranchId);
   const [toBranchId, setToBranchId] = useState(
     branches[1]?.id || branches[0]?.id || defaultBranchId
@@ -99,7 +97,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
   const [transferError, setTransferError] = useState('');
   const [transferSuccess, setTransferSuccess] = useState('');
 
-  // Smart Stocktake & Manual Adjustment State
   const [adjustMode, setAdjustMode] = useState<'delta' | 'actual'>('delta');
   const [draftEntries, setDraftEntries] = useState<
     Record<string, { value: string; reason: string }>
@@ -409,7 +406,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Section Switcher */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#C88A2E]/35 bg-white p-2 dark:bg-[#1D1014]">
         <button
           type="button"
@@ -660,7 +656,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
             </div>
           </form>
 
-          {/* Transfers Log */}
           <div className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
             <h3 className="mb-3 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
               {lang === 'ar' ? 'سجل التحويلات المخزنية' : 'Stock Transfers Log'} (
@@ -714,7 +709,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
         </div>
       ) : subTab === 'items' ? (
         <>
-          {/* Section 1: Inventory & Items Management */}
           <form
             onSubmit={handleSubmitItem}
             className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]"
@@ -944,7 +938,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
             </div>
           </form>
 
-          {/* Items Table */}
           <div className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
@@ -1101,7 +1094,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
           </div>
         </>
       ) : (
-        /* Section 2: Smart Stocktake & Manual Adjustment */
         <div className="space-y-6">
           <div className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#C88A2E]/20 pb-4">
@@ -1289,7 +1281,6 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
             )}
           </div>
 
-          {/* Stocktake History Log */}
           <div className="rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
             <h3 className="mb-3 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
               {t(lang, 'stocktakeHistory')} ({state.stocktakes.length})
