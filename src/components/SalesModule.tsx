@@ -91,6 +91,12 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
   const [showQuickParty, setShowQuickParty] = useState(false);
   const [showQuickVault, setShowQuickVault] = useState(false);
 
+  const resolveItemSku = (itemId: string, fallbackSku?: string): string => {
+    if (fallbackSku && fallbackSku.trim()) return fallbackSku.trim();
+    const invItem = state.inventory.find((x) => x.id === itemId);
+    return invItem?.sku || invItem?.barcode || '—';
+  };
+
   const resolveTierPrice = (item: InventoryItem, tier: PriceTier): number => {
     const retail = item.retailPrice ?? item.salePrice;
     switch (tier) {
@@ -218,6 +224,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
           i === idx
             ? {
                 ...l,
+                sku: l.sku || found.sku || found.barcode || '',
                 quantity: l.quantity + 1,
                 lineTotal: Math.max(0, (l.quantity + 1) * l.unitPrice - l.discount),
               }
@@ -228,6 +235,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
         ...prev,
         {
           itemId: found.id,
+          sku: found.sku || found.barcode || '',
           itemName: found.name,
           kind: found.kind,
           quantity: 1,
@@ -251,7 +259,12 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     setCurrency(inv.currency);
     setVaultId(inv.vaultId === 'none' ? 'vault-main' : inv.vaultId);
     setPartyId(inv.partyId || 'none');
-    setLines([...inv.lines]);
+    setLines(
+      inv.lines.map((ln) => ({
+        ...ln,
+        sku: resolveItemSku(ln.itemId, ln.sku),
+      }))
+    );
     setNotes(inv.notes || '');
     setPaidAmountInput(String(inv.paidAmount));
   };
@@ -310,6 +323,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
       ...prev,
       {
         itemId: found.id,
+        sku: found.sku || found.barcode || '',
         itemName: found.name,
         kind: found.kind,
         quantity: qty,
@@ -346,10 +360,15 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
     e.preventDefault();
     if (lines.length === 0) return;
 
+    const normalizedLines: InvoiceLine[] = lines.map((ln) => ({
+      ...ln,
+      sku: resolveItemSku(ln.itemId, ln.sku),
+    }));
+
     // Enforce Smart Price Guardrails on all lines before finalizing Sale invoice
     if (kind === 'sale') {
       let hasBelowCost = false;
-      for (const ln of lines) {
+      for (const ln of normalizedLines) {
         const item = state.inventory.find((x) => x.id === ln.itemId);
         const effUnit = ln.quantity > 0 ? ln.lineTotal / ln.quantity : ln.unitPrice;
         const cost = item?.costPrice ?? ln.costPrice ?? 0;
@@ -401,7 +420,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
           : 'Walk-in Party',
         currency,
         historicalRate: rateSnapshot,
-        lines,
+        lines: normalizedLines,
         subtotal,
         discountTotal,
         grandTotal,
@@ -460,7 +479,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
         : 'Walk-in Party',
       currency,
       historicalRate: rateSnapshot,
-      lines,
+      lines: normalizedLines,
       subtotal,
       discountTotal,
       grandTotal,
@@ -727,6 +746,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
                 </option>
                 {state.inventory.map((it) => (
                   <option key={it.id} value={it.id}>
+                    {it.sku ? `[${it.sku}] ` : ''}
                     {it.name} ({it.kind === 'stock' ? `${it.quantity}` : lang === 'ar' ? 'خدمي' : 'Service'})
                   </option>
                 ))}
@@ -867,6 +887,7 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-[#C88A2E]/20 text-neutral-500">
+                    <th className="py-1.5 text-start">{lang === 'ar' ? 'رقم الصنف' : 'SKU'}</th>
                     <th className="py-1.5 text-start">{t(lang, 'itemName')}</th>
                     <th className="py-1.5 text-end">{t(lang, 'quantity')}</th>
                     <th className="py-1.5 text-end">{lang === 'ar' ? 'السعر' : 'Price'}</th>
@@ -878,6 +899,9 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
                 <tbody>
                   {lines.map((ln, idx) => (
                     <tr key={idx} className="border-b border-[#C88A2E]/10">
+                      <td className="font-tabular py-2 text-start font-semibold text-[#5C1120] dark:text-[#E5A93C]">
+                        {resolveItemSku(ln.itemId, ln.sku)}
+                      </td>
                       <td className="py-2 font-semibold">{ln.itemName}</td>
                       <td className="font-tabular py-2 text-end">{ln.quantity}</td>
                       <td className="font-tabular py-2 text-end">{formatAmount(ln.unitPrice)}</td>
@@ -1064,170 +1088,3 @@ export const SalesModule: React.FC<SalesModuleProps> = ({
         targetPhone={
           printInvoice
             ? state.parties.find((p) => p.id === printInvoice.partyId)?.phone || ''
-            : ''
-        }
-        shareSummary={
-          printInvoice
-            ? `${
-                state.businessIdentity.businessName.trim() ||
-                (lang === 'ar' ? 'ميزان سوفت' : 'Mizan Soft')
-              }\n${kindLabel(printInvoice.kind)} #${printInvoice.invoiceNo}\n${t(
-                lang,
-                'selectParty'
-              )}: ${printInvoice.partyName}\n${printInvoice.lines
-                .map(
-                  (l) =>
-                    `• ${l.itemName} (${l.quantity} × ${formatAmount(l.unitPrice)}) = ${formatAmount(
-                      l.lineTotal,
-                      printInvoice.currency
-                    )}`
-                )
-                .join('\n')}\n${t(lang, 'grandTotal')}: ${formatAmount(
-                printInvoice.grandTotal,
-                printInvoice.currency
-              )} | ${t(lang, 'paidAmount')}: ${formatAmount(
-                printInvoice.paidAmount,
-                printInvoice.currency
-              )}`
-            : ''
-        }
-      >
-        {printInvoice && (
-          <div className="space-y-4 text-xs">
-            <div className="flex flex-wrap justify-between gap-2 rounded-lg border border-neutral-200 p-3">
-              <div>
-                <span className="text-neutral-500">{t(lang, 'selectParty')}: </span>
-                <strong>{printInvoice.partyName}</strong>
-              </div>
-              <div>
-                <span className="text-neutral-500">{lang === 'ar' ? 'طريقة الدفع:' : 'Payment:'} </span>
-                <strong>
-                  {printInvoice.paymentMethod === 'cash' ? t(lang, 'payCash') : t(lang, 'payCredit')}
-                </strong>
-              </div>
-              {printInvoice.historicalRate && (
-                <div className="font-tabular text-[11px] text-neutral-500">
-                  {printInvoice.currency}: {printInvoice.historicalRate.buyRate} /{' '}
-                  {printInvoice.historicalRate.sellRate}
-                </div>
-              )}
-            </div>
-
-            <table className="w-full border-collapse border border-neutral-200">
-              <thead>
-                <tr className="bg-[#5C1120] text-[#F7E3B5]">
-                  <th className="border border-neutral-200 p-2 text-start">{t(lang, 'itemName')}</th>
-                  <th className="border border-neutral-200 p-2 text-end">{t(lang, 'quantity')}</th>
-                  <th className="border border-neutral-200 p-2 text-end">
-                    {lang === 'ar' ? 'السعر' : 'Price'}
-                  </th>
-                  <th className="border border-neutral-200 p-2 text-end">{t(lang, 'discount')}</th>
-                  <th className="border border-neutral-200 p-2 text-end">{t(lang, 'total')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {printInvoice.lines.map((ln, idx) => (
-                  <tr key={idx}>
-                    <td className="border border-neutral-200 p-2">{ln.itemName}</td>
-                    <td className="font-tabular border border-neutral-200 p-2 text-end">{ln.quantity}</td>
-                    <td className="font-tabular border border-neutral-200 p-2 text-end">
-                      {formatAmount(ln.unitPrice)}
-                    </td>
-                    <td className="font-tabular border border-neutral-200 p-2 text-end">
-                      {formatAmount(ln.discount)}
-                    </td>
-                    <td className="font-tabular border border-neutral-200 p-2 text-end font-bold">
-                      {formatAmount(ln.lineTotal)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div className="flex justify-end">
-              <div className="w-64 space-y-1.5 rounded-lg border border-[#C88A2E]/40 bg-[#FCFAF7] p-3 font-tabular">
-                <div className="flex justify-between">
-                  <span>{t(lang, 'subtotal')}</span>
-                  <span>{formatAmount(printInvoice.subtotal, printInvoice.currency)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>{t(lang, 'discount')}</span>
-                  <span>{formatAmount(printInvoice.discountTotal, printInvoice.currency)}</span>
-                </div>
-                <div className="flex justify-between border-t border-neutral-300 pt-1.5 text-sm font-bold text-[#5C1120]">
-                  <span>{t(lang, 'grandTotal')}</span>
-                  <span>{formatAmount(printInvoice.grandTotal, printInvoice.currency)}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </PrintPreviewModal>
-
-      <BarcodeCameraModal
-        open={showCameraScanner}
-        onClose={() => setShowCameraScanner(false)}
-        lang={lang}
-        onDetected={handleBarcodeLookup}
-      />
-
-      <QuickPartyModal
-        open={showQuickParty}
-        onClose={() => setShowQuickParty(false)}
-        lang={lang}
-        defaultCategory={
-          mode === 'purchase' || kind === 'purchase' || kind === 'purchase_return'
-            ? 'supplier'
-            : 'customer'
-        }
-        onCreate={(p) => {
-          onAddParty(p);
-          setPartyId(p.id);
-        }}
-      />
-
-      <QuickVaultModal
-        open={showQuickVault}
-        onClose={() => setShowQuickVault(false)}
-        lang={lang}
-        onCreate={(v) => {
-          onAddVault(v);
-          setVaultId(v.id);
-        }}
-      />
-
-      {/* Admin Below-Cost Sale Confirmation Modal */}
-      {pendingAdminConfirmInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-amber-500/60 bg-white p-6 shadow-2xl dark:bg-[#1D1014]">
-            <div className="flex items-center gap-2.5 text-amber-600 dark:text-amber-400">
-              <AlertTriangle className="h-6 w-6 shrink-0" />
-              <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-                {lang === 'ar' ? 'تأكيد البيع بأقل من التكلفة' : 'Confirm Below-Cost Sale'}
-              </h3>
-            </div>
-            <p className="mt-3 text-sm font-semibold text-neutral-700 dark:text-neutral-200">
-              {t(lang, 'adminBelowCostConfirm')}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingAdminConfirmInvoice(null)}
-                className="rounded-xl border border-neutral-300 px-4 py-2 text-xs font-bold text-neutral-700 dark:border-neutral-700 dark:text-neutral-300"
-              >
-                {t(lang, 'cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => commitPreparedInvoice(pendingAdminConfirmInvoice)}
-                className="rounded-xl bg-[#5C1120] px-5 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
-              >
-                {lang === 'ar' ? 'نعم، متابعة وحفظ الفاتورة' : 'Yes, Continue & Save'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
