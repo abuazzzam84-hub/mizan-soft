@@ -409,7 +409,7 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#C88A2E]/35 bg-white p-2 dark:bg-[#1D1014]">
         <button
           type="button"
-          onClick={() => onChangeSubTab('items')}
+onClick={() => onChangeSubTab('items')}
           className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
             subTab === 'items'
               ? 'bg-[#5C1120] text-[#F7E3B5]'
@@ -421,7 +421,11 @@ export const InventoryAndStocktakeModule: React.FC<InventoryModuleProps> = ({
         </button>
 
         <button
-          type="button"
+          type="button"      
+        
+         
+      
+         
           onClick={() => onChangeSubTab('transfers')}
           className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors ${
             subTab === 'transfers'
