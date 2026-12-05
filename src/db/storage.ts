@@ -1,5 +1,6 @@
 import {
   AuthSession,
+  Branch,
   CurrencyBalances,
   CurrencyCode,
   CurrencyRatesMap,
@@ -35,6 +36,21 @@ export const defaultCurrencyRates = (): CurrencyRatesMap => ({
   AED: { buyRate: 1, sellRate: 1 },
 });
 
+export function createDefaultBranches(): Branch[] {
+  const now = new Date().toISOString().slice(0, 10);
+  return [
+    {
+      id: 'branch-main',
+      name: 'الفرع الرئيسي',
+      location: '',
+      phone: '',
+      isMain: true,
+      isActive: true,
+      createdAt: now,
+    },
+  ];
+}
+
 export function createDefaultVaults(): VaultChannel[] {
   return [
     {
@@ -42,6 +58,7 @@ export function createDefaultVaults(): VaultChannel[] {
       nameAr: 'الصندوق الرئيسي',
       nameEn: 'Main Cash Vault',
       type: 'main_vault',
+      branchId: 'branch-main',
       isDefault: true,
       openingBalances: zeroBalances(),
       balances: zeroBalances(),
@@ -51,6 +68,7 @@ export function createDefaultVaults(): VaultChannel[] {
       nameAr: 'بنك الكريمي',
       nameEn: 'Al-Kuraimi Bank',
       type: 'bank',
+      branchId: 'branch-main',
       openingBalances: zeroBalances(),
       balances: zeroBalances(),
     },
@@ -59,6 +77,7 @@ export function createDefaultVaults(): VaultChannel[] {
       nameAr: 'شركة العمقي للصرافة',
       nameEn: 'Al-Omqi Exchange',
       type: 'exchange',
+      branchId: 'branch-main',
       openingBalances: zeroBalances(),
       balances: zeroBalances(),
     },
@@ -67,6 +86,7 @@ export function createDefaultVaults(): VaultChannel[] {
       nameAr: 'شركة بن دول للصرافة',
       nameEn: 'Bin Dowal Exchange',
       type: 'exchange',
+      branchId: 'branch-main',
       openingBalances: zeroBalances(),
       balances: zeroBalances(),
     },
@@ -75,6 +95,7 @@ export function createDefaultVaults(): VaultChannel[] {
       nameAr: 'شركة أمجاد للصرافة',
       nameEn: 'Amjad Exchange',
       type: 'exchange',
+      branchId: 'branch-main',
       openingBalances: zeroBalances(),
       balances: zeroBalances(),
     },
@@ -82,6 +103,8 @@ export function createDefaultVaults(): VaultChannel[] {
 }
 
 export function createCleanInitialState(accountId = 'default'): MizanDatabaseState {
+  const nowIso = new Date().toISOString();
+  const defaultBranches = createDefaultBranches();
   return {
     version: 2,
     accountId,
@@ -93,6 +116,7 @@ export function createCleanInitialState(accountId = 'default'): MizanDatabaseSta
       userRole: 'Admin',
       adminPassword: '1234',
       defaultCurrency: 'YER',
+      activeBranchId: defaultBranches[0]?.id || 'branch-main',
       currencyRates: defaultCurrencyRates(),
       autoBackupPromptOnOpenClose: true,
       debtSchedule: {
@@ -121,16 +145,20 @@ export function createCleanInitialState(accountId = 'default'): MizanDatabaseSta
       showStamp: true,
       showSignature: true,
     },
+    branches: defaultBranches,
     openingMainVaults: zeroBalances(),
     vaults: createDefaultVaults(),
     parties: [],
     inventory: [],
+    stockTransfers: [],
     stocktakes: [],
     damageVouchers: [],
     vouchers: [],
     remittances: [],
     invoices: [],
     maintenanceTickets: [],
+    trialStartedAt: nowIso,
+    lastSyncedAt: null,
   };
 }
 
@@ -254,14 +282,37 @@ export function recalculateAllBalances(state: MizanDatabaseState): MizanDatabase
     if (rem > 0 && tk.status !== 'rejected') addToParty(tk.customerId, tk.currency, rem);
   }
 
+  const branches =
+    state.branches && state.branches.length > 0 ? state.branches : createDefaultBranches();
+  const mainBranchId = branches[0]?.id || 'branch-main';
+
+  const normalizedInventory = (state.inventory || []).map((it) => {
+    const branchStocks: Record<string, number> = { ...(it.branchStocks || {}) };
+    if (Object.keys(branchStocks).length === 0) {
+      branchStocks[mainBranchId] = it.quantity || 0;
+    }
+    const totalQty =
+      it.kind === 'stock'
+        ? Object.values(branchStocks).reduce((sum, q) => sum + (Number(q) || 0), 0)
+        : it.quantity || 0;
+    return {
+      ...it,
+      quantity: it.kind === 'stock' ? totalQty : it.quantity || 0,
+      branchStocks,
+    };
+  });
+
   return {
     ...state,
+    branches,
     openingMainVaults: normalizeBalances(state.openingMainVaults),
     vaults: Array.from(vaultMap.values()),
     parties: state.parties.map((p) => ({
       ...p,
       balances: partyBalancesMap.get(p.id) || zeroBalances(),
     })),
+    inventory: normalizedInventory,
+    stockTransfers: state.stockTransfers || [],
   };
 }
 
@@ -303,13 +354,20 @@ function mergeWithDefaults(
   accountId: string
 ): MizanDatabaseState {
   const base = createCleanInitialState(accountId);
+  const branches =
+    partial.branches && partial.branches.length > 0 ? partial.branches : base.branches;
+  const mainBranchId = branches[0]?.id || 'branch-main';
+
   return {
     ...base,
     ...partial,
     accountId,
+    trialStartedAt: partial.trialStartedAt || base.trialStartedAt,
+    branches,
     settings: {
       ...base.settings,
       ...(partial.settings || {}),
+      activeBranchId: partial.settings?.activeBranchId || mainBranchId,
       currencyRates: {
         ...base.settings.currencyRates,
         ...(partial.settings?.currencyRates || {}),
@@ -323,13 +381,21 @@ function mergeWithDefaults(
     openingMainVaults: normalizeBalances(partial.openingMainVaults),
     vaults: partial.vaults && partial.vaults.length > 0 ? partial.vaults : base.vaults,
     parties: partial.parties || [],
-    inventory: (partial.inventory || []).map((it) => ({
-      ...it,
-      retailPrice: it.retailPrice ?? it.salePrice,
-      wholesalePrice: it.wholesalePrice ?? it.salePrice,
-      bulkWholesalePrice: it.bulkWholesalePrice ?? it.salePrice,
-      vipPrice: it.vipPrice ?? it.salePrice,
-    })),
+    inventory: (partial.inventory || []).map((it) => {
+      const branchStocks: Record<string, number> = { ...(it.branchStocks || {}) };
+      if (Object.keys(branchStocks).length === 0) {
+        branchStocks[mainBranchId] = it.quantity || 0;
+      }
+      return {
+        ...it,
+        branchStocks,
+        retailPrice: it.retailPrice ?? it.salePrice,
+        wholesalePrice: it.wholesalePrice ?? it.salePrice,
+        bulkWholesalePrice: it.bulkWholesalePrice ?? it.salePrice,
+        vipPrice: it.vipPrice ?? it.salePrice,
+      };
+    }),
+    stockTransfers: partial.stockTransfers || [],
     stocktakes: partial.stocktakes || [],
     damageVouchers: partial.damageVouchers || [],
     vouchers: partial.vouchers || [],
@@ -364,7 +430,6 @@ export async function loadDatabaseState(accountId = 'default'): Promise<MizanDat
     if (raw) {
       return recalculateAllBalances(mergeWithDefaults(JSON.parse(raw), accountId));
     }
-    // Migrate legacy v1 state for default account if present
     if (accountId === 'default') {
       const legacy = localStorage.getItem('mizan_soft_state_v1');
       if (legacy) {
@@ -416,6 +481,7 @@ export async function saveDatabaseState(state: MizanDatabaseState): Promise<Miza
 
 export function createDemoPreviewData(current: MizanDatabaseState): MizanDatabaseState {
   const today = new Date().toISOString().slice(0, 10);
+  const mainBranchId = current.branches?.[0]?.id || 'branch-main';
   const demo: MizanDatabaseState = {
     ...current,
     openingMainVaults: { YER: 250000, SAR: 4500, USD: 1200, OMR: 150, AED: 800 },
@@ -448,6 +514,7 @@ export function createDemoPreviewData(current: MizanDatabaseState): MizanDatabas
         category: 'شاشات',
         kind: 'stock',
         quantity: 6,
+        branchStocks: { [mainBranchId]: 6 },
         minStock: 3,
         costPrice: 380,
         salePrice: 460,
@@ -462,6 +529,7 @@ export function createDemoPreviewData(current: MizanDatabaseState): MizanDatabas
         category: 'بطاريات',
         kind: 'stock',
         quantity: 2,
+        branchStocks: { [mainBranchId]: 2 },
         minStock: 5,
         costPrice: 75,
         salePrice: 115,
@@ -473,6 +541,7 @@ export function createDemoPreviewData(current: MizanDatabaseState): MizanDatabas
       {
         id: 'inv-demo-1',
         invoiceNo: 'SAL-1001',
+        branchId: mainBranchId,
         kind: 'sale',
         paymentMethod: 'credit',
         date: today,
@@ -483,6 +552,7 @@ export function createDemoPreviewData(current: MizanDatabaseState): MizanDatabas
         lines: [
           {
             itemId: 'item-demo-1',
+            sku: 'SCR-IP14P',
             itemName: 'شاشة iPhone 14 Pro OLED أصلية',
             kind: 'stock',
             quantity: 1,
@@ -568,14 +638,17 @@ export function loadGlobalLicenseState(): GlobalLicenseState {
     activeLicenseKey: null,
     activeLicenseTier: null,
     licenseExpiresAt: null,
-    graceNoticeEnabled: false,
+    linkedCompanionAllowed: true,
+    graceNoticeEnabled: true,
     graceDeadlineDate: null,
     graceBannerMessageAr:
-      'تنبيه هام: سيتحول التطبيق قريباً إلى نظام الاشتراكات المدفوعة — احصل على باقة العملاء الأوائل المميزين الآن بخصم خاص.',
+      'تنويه هام: تطبيق ميزان سوفت متاح مجاناً خلال الفترة الحالية لتجربة النظام (شهر من التسجيل أو 100 فاتورة)، وبعد انتهائها سيتم الانتقال إلى نظام الاشتراكات المدفوعة (3، 6، 9، 12 شهراً) مع ربط ومزامنة الأجهزة والفروع.',
     graceBannerMessageEn:
-      'Advance Notice: Mizan Soft is transitioning to a paid subscription model soon — claim your Early-Bird VIP package now.',
-    earlyBirdOfferTextAr: 'خصم 50% للعملاء الأوائل المميزين (الباقة السنوية ومدى الحياة)',
-    earlyBirdOfferTextEn: '50% Early-Bird VIP Discount on Annual & Lifetime Licenses',
+      'Important Notice: Mizan Soft is available free during the trial period (1 month from registration or 100 invoices), followed by subscription plans (3, 6, 9, 12 months) with device & branch sync.',
+    earlyBirdOfferTextAr:
+      '🎁 ميزة خاصة للمستخدمين الأوائل: خصم خاص على رسوم الاشتراك مستقبلاً لمن ينضم خلال الفترة المجانية.',
+    earlyBirdOfferTextEn:
+      '🎁 Special Early-Bird Benefit: Exclusive discount on future subscription fees for early adopters.',
   };
   try {
     const raw = localStorage.getItem(LICENSE_KEY);
@@ -614,11 +687,15 @@ export function generateActivationKeyForDevice(
 ): string {
   const codeMap: Record<LicenseTier, string> = {
     trial: 'TR7',
+    '3m': 'M03',
+    '6m': 'M06',
+    '9m': 'M09',
+    '12m': 'M12',
     monthly: 'M30',
     yearly: 'Y36',
     lifetime: 'LFT',
   };
-  const tierCode = codeMap[tier];
+  const tierCode = codeMap[tier] || 'M03';
   const sig = hashDeviceSignature(deviceId, tierCode);
   return `MZN-${tierCode}-${sig}`;
 }
@@ -630,6 +707,10 @@ export function verifyActivationKeyForDevice(
   const clean = key.trim().toUpperCase();
   const tiers: { tier: LicenseTier; code: string; days: number | null }[] = [
     { tier: 'trial', code: 'TR7', days: 7 },
+    { tier: '3m', code: 'M03', days: 90 },
+    { tier: '6m', code: 'M06', days: 180 },
+    { tier: '9m', code: 'M09', days: 270 },
+    { tier: '12m', code: 'M12', days: 365 },
     { tier: 'monthly', code: 'M30', days: 30 },
     { tier: 'yearly', code: 'Y36', days: 365 },
     { tier: 'lifetime', code: 'LFT', days: null },
