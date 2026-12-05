@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Building2,
   Camera,
   Check,
   Coins,
@@ -13,6 +14,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   PenTool,
+  Plus,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -25,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   AppSettings,
+  Branch,
   BusinessIdentity,
   CurrencyCode,
   InventoryItem,
@@ -68,6 +71,7 @@ interface BusinessIdentitySettingsProps {
   settings: AppSettings;
   onUpdateIdentity: (next: BusinessIdentity) => void;
   onUpdateSettings: (next: AppSettings) => void;
+  onUpdateBranches?: (nextBranches: Branch[], nextActiveBranchId?: string) => void;
   onUpdateAuthDisplayName?: (displayName: string) => void;
   onImportItems: (items: InventoryItem[]) => void;
   onImportParties: (parties: Party[]) => void;
@@ -86,6 +90,7 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
   settings,
   onUpdateIdentity,
   onUpdateSettings,
+  onUpdateBranches,
   onUpdateAuthDisplayName,
   onImportItems,
   onImportParties,
@@ -110,6 +115,11 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
   const [resetPassInput, setResetPassInput] = useState('');
   const [resetError, setResetError] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
+
+  // Multi-Branch Management State
+  const [branchName, setBranchName] = useState('');
+  const [branchLocation, setBranchLocation] = useState('');
+  const [branchPhone, setBranchPhone] = useState('');
 
   // Admin & Staff Credential Management
   const [accountsList, setAccountsList] = useState<LocalUserAccount[]>(() => loadLocalAccounts());
@@ -257,6 +267,42 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
     const pt = getCanvasPoint(e, canvas);
     ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
+  };
+
+  const handleAddBranch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = branchName.trim();
+    if (!cleanName || !onUpdateBranches) return;
+    const newBranch: Branch = {
+      id: generateId('br'),
+      name: cleanName,
+      location: branchLocation.trim(),
+      phone: branchPhone.trim(),
+      isMain: (state.branches || []).length === 0,
+      isActive: true,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    const nextBranches = [...(state.branches || []), newBranch];
+    onUpdateBranches(nextBranches, settings.activeBranchId || newBranch.id);
+    setBranchName('');
+    setBranchLocation('');
+    setBranchPhone('');
+    flashSaved(lang === 'ar' ? 'تم إضافة الفرع بنجاح' : 'Branch added successfully');
+  };
+
+  const handleDeleteBranch = (branchId: string) => {
+    if (!onUpdateBranches) return;
+    const current = state.branches || [];
+    if (current.length <= 1) return;
+    const target = current.find((b) => b.id === branchId);
+    if (target?.isMain) return;
+    const nextBranches = current.filter((b) => b.id !== branchId);
+    const nextActive =
+      settings.activeBranchId === branchId
+        ? nextBranches[0]?.id || 'branch-main'
+        : settings.activeBranchId;
+    onUpdateBranches(nextBranches, nextActive);
+    flashSaved(lang === 'ar' ? 'تم حذف الفرع' : 'Branch removed');
   };
 
   const handleSaveAdminCredentials = (e: React.FormEvent) => {
@@ -434,6 +480,9 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
     setCheckingUpdates(false);
   };
 
+  const branches = state.branches || [];
+  const activeBranchId = settings.activeBranchId || branches[0]?.id || 'branch-main';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
@@ -452,6 +501,141 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
           </div>
         )}
       </div>
+
+      {/* Multi-Branch Management & Sync Section */}
+      {onUpdateBranches && (
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C88A2E]/20 pb-3">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-[#C88A2E]" />
+              <div>
+                <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
+                  {lang === 'ar'
+                    ? 'إدارة الفروع والربط المخزني بين الفروع'
+                    : 'Branches & Inter-Branch Inventory Sync'}
+                </h3>
+                <p className="text-xs text-neutral-500">
+                  {lang === 'ar'
+                    ? 'أضف فروعك وحدد الفرع النشط للجهاز الحالي لمتابعة أرصدة المخزون والتحويل بين الفروع ومزامنتها.'
+                    : 'Add branches and set the active branch for this device to track stock, transfers, and sync.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {settings.userRole === 'Admin' && (
+            <form
+              onSubmit={handleAddBranch}
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-4 rounded-xl border border-[#C88A2E]/25 bg-[#FCFAF7] p-3.5 dark:bg-[#140B0E]"
+            >
+              <input
+                type="text"
+                required
+                value={branchName}
+                onChange={(e) => setBranchName(e.target.value)}
+                placeholder={lang === 'ar' ? 'اسم الفرع الجديد *' : 'New branch name *'}
+                className="rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-xs dark:bg-[#1D1014]"
+              />
+              <input
+                type="text"
+                value={branchLocation}
+                onChange={(e) => setBranchLocation(e.target.value)}
+                placeholder={lang === 'ar' ? 'العنوان / المنطقة (اختياري)' : 'Location (optional)'}
+                className="rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-xs dark:bg-[#1D1014]"
+              />
+              <input
+                type="text"
+                value={branchPhone}
+                onChange={(e) => setBranchPhone(e.target.value)}
+                placeholder={lang === 'ar' ? 'رقم هاتف الفرع (اختياري)' : 'Branch phone (optional)'}
+                className="font-tabular rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-xs dark:bg-[#1D1014]"
+              />
+              <button
+                type="submit"
+                className="flex items-center justify-center gap-1.5 rounded-lg bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
+              >
+                <Plus className="h-4 w-4" />
+                {lang === 'ar' ? 'إضافة فرع' : 'Add Branch'}
+              </button>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {branches.map((br) => {
+              const isCurrent = br.id === activeBranchId;
+              return (
+                <div
+                  key={br.id}
+                  className={`flex flex-col justify-between rounded-xl border p-3.5 text-xs transition-colors ${
+                    isCurrent
+                      ? 'border-[#5C1120] bg-[#F7E3B5]/35 dark:border-[#E5A93C] dark:bg-[#2B171D]'
+                      : 'border-[#C88A2E]/30 bg-[#FCFAF7] dark:bg-[#140B0E]'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm text-[#5C1120] dark:text-[#F7E3B5]">
+                        {br.name}
+                      </span>
+                      {br.isMain && (
+                        <span className="rounded bg-[#5C1120] px-2 py-0.5 text-[10px] font-bold text-[#F7E3B5]">
+                          {lang === 'ar' ? 'رئيسي' : 'Main'}
+                        </span>
+                      )}
+                    </div>
+                    {br.location && (
+                      <div className="mt-1 text-neutral-600 dark:text-neutral-300">
+                        {br.location}
+                      </div>
+                    )}
+                    {br.phone && (
+                      <div className="font-tabular mt-0.5 text-neutral-500">{br.phone}</div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#C88A2E]/20 pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateSettings({ ...settings, activeBranchId: br.id });
+                        flashSaved(
+                          lang === 'ar'
+                            ? `تم اعتماد (${br.name}) كفرع نشط لهذا الجهاز`
+                            : `Active branch set to ${br.name}`
+                        );
+                      }}
+                      className={`rounded-lg px-3 py-1 text-[11px] font-bold ${
+                        isCurrent
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-[#C88A2E]/45 text-[#5C1120] hover:bg-[#F7E3B5]/40 dark:text-[#F7E3B5]'
+                      }`}
+                    >
+                      {isCurrent
+                        ? lang === 'ar'
+                          ? '✓ الفرع النشط حالياً'
+                          : '✓ Active Branch'
+                        : lang === 'ar'
+                        ? 'تعيين كفرع نشط'
+                        : 'Set Active'}
+                    </button>
+
+                    {settings.userRole === 'Admin' && !br.isMain && branches.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBranch(br.id)}
+                        className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                        title={t(lang, 'delete')}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 1 & 2: Business Profile + Logo */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -1381,150 +1565,4 @@ export const BusinessIdentitySettings: React.FC<BusinessIdentitySettingsProps> =
           )}
         </div>
 
-        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]">
-          <h3 className="text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-            {t(lang, 'fiscalYearTitle')}
-          </h3>
-          <p className="text-xs text-neutral-600 dark:text-neutral-300">
-            {t(lang, 'fiscalYearDesc')}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setShowResetModal(true)}
-              className="flex items-center gap-1.5 rounded-xl bg-red-700 px-4 py-2 text-xs font-bold text-white hover:bg-red-800"
-            >
-              <RotateCcw className="h-4 w-4" />
-              {t(lang, 'resetDataBtn')}
-            </button>
-            <button
-              type="button"
-              onClick={onLoadDemo}
-              className="flex items-center gap-1.5 rounded-xl border border-[#C88A2E] bg-[#F7E3B5]/40 px-4 py-2 text-xs font-bold text-[#5C1120] dark:text-[#F7E3B5]"
-            >
-              <Sparkles className="h-4 w-4" />
-              {t(lang, 'loadDemoBtn')}
-            </button>
-          </div>
-          <div className="border-t border-[#C88A2E]/20 pt-3">
-            <button
-              type="button"
-              onClick={onSafeExit}
-              className="w-full rounded-xl bg-[#5C1120] py-2.5 text-sm font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
-            >
-              {t(lang, 'safeExit')}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Direct Downloads Hub & Seamless App Update Checker */}
-      <div className="space-y-3 rounded-2xl border border-[#C88A2E]/35 bg-white p-5 dark:bg-[#1D1014]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="flex items-center gap-2 text-base font-bold text-[#5C1120] dark:text-[#F7E3B5]">
-            <Download className="h-5 w-5 text-[#C88A2E]" />
-            {t(lang, 'downloadsHubTitle')}
-            <span className="font-tabular rounded-lg bg-[#F7E3B5]/60 px-2 py-0.5 text-xs font-extrabold text-[#5C1120]">
-              v{APP_VERSION}
-            </span>
-          </h3>
-          <button
-            type="button"
-            disabled={checkingUpdates}
-            onClick={() => void handleCheckUpdates()}
-            className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629] disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />
-            {checkingUpdates ? t(lang, 'checkingUpdatesMsg') : t(lang, 'checkUpdatesBtn')}
-          </button>
-        </div>
-
-        {updateResult && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
-              updateResult.hasUpdate
-                ? 'border-[#C88A2E] bg-[#F7E3B5]/40 text-[#5C1120] dark:bg-[#2B171D] dark:text-[#F7E3B5]'
-                : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300'
-            }`}
-          >
-            <div>
-              <div className="font-bold">
-                {updateResult.hasUpdate
-                  ? `${t(lang, 'updateAvailableTitle')} (v${updateResult.latestVersion})`
-                  : `${t(lang, 'upToDateMsg')} (v${APP_VERSION})`}
-              </div>
-              {updateResult.hasUpdate && (updateResult.notesAr || updateResult.notesEn) && (
-                <div className="mt-0.5 text-[11px] opacity-90">
-                  {lang === 'ar' ? updateResult.notesAr : updateResult.notesEn}
-                </div>
-              )}
-            </div>
-            {updateResult.hasUpdate && (
-              <button
-                type="button"
-                onClick={() => launchUpdateDownload(updateResult.downloadUrl)}
-                className="flex items-center gap-1.5 rounded-xl bg-[#5C1120] px-4 py-2 text-xs font-bold text-[#F7E3B5] hover:bg-[#7A1629]"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t(lang, 'downloadUpdateNow')}
-              </button>
-            )}
-          </div>
-        )}
-
-        <PlatformDownloadsGrid lang={lang} />
-      </div>
-
-      {showResetModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (resetPassInput !== settings.adminPassword) {
-                setResetError(t(lang, 'wrongPassword'));
-                return;
-              }
-              setResetError('');
-              setResetPassInput('');
-              setShowResetModal(false);
-              onFiscalReset();
-            }}
-            className="w-full max-w-sm rounded-2xl border border-[#C88A2E]/45 bg-white p-6 shadow-xl dark:bg-[#1D1014]"
-          >
-            <div className="flex items-center gap-2 text-red-700">
-              <ShieldAlert className="h-5 w-5" />
-              <h4 className="font-bold">{t(lang, 'fiscalYearTitle')}</h4>
-            </div>
-            <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">
-              {t(lang, 'enterAdminPassPrompt')}
-            </p>
-            <input
-              type="password"
-              required
-              autoFocus
-              value={resetPassInput}
-              onChange={(e) => setResetPassInput(e.target.value)}
-              className="mt-3 w-full rounded-lg border border-[#C88A2E]/40 bg-[#FCFAF7] px-3 py-2 text-sm dark:bg-[#140B0E]"
-            />
-            {resetError && <p className="mt-1.5 text-xs font-semibold text-red-600">{resetError}</p>}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowResetModal(false)}
-                className="rounded-lg border px-4 py-2 text-xs font-semibold"
-              >
-                {t(lang, 'cancel')}
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold text-white"
-              >
-                {t(lang, 'resetDataBtn')}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
-  );
-};
+        <div className="space-y-4 rounded-2xl border border-[#C88A2E]/30 bg-white p-5 dark:bg-[#1D1014]"
