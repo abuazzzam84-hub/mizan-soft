@@ -73,7 +73,7 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
 
   // Key generator & update check
   const [targetDeviceId, setTargetDeviceId] = useState(currentDeviceId);
-  const [selectedTier, setSelectedTier] = useState<LicenseTier>('yearly');
+  const [selectedTier, setSelectedTier] = useState<LicenseTier>('3m');
   const [generatedKey, setGeneratedKey] = useState('');
   const [copiedKey, setCopiedKey] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
@@ -217,15 +217,16 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
             </h4>
             <p className="mt-1 text-xs text-neutral-500">
               {lang === 'ar'
-                ? 'نظام محاسبة وإدارة متكامل متعدد المنصات يعمل بدون إنترنت وبالمزامنة السحابية'
-                : 'Cross-Platform Bilingual Offline-First Accounting & Business Management System'}
+                ? 'نظام محاسبة وإدارة متكامل متعدد المنصات يدعم تعدد الفروع والتحويل المخزني والمزامنة بين الأجهزة والفروع'
+                : 'Cross-Platform Bilingual Offline-First Accounting, Multi-Branch & Sync System'}
             </p>
             <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-neutral-600 dark:text-neutral-300">
               <span className="font-tabular rounded-lg bg-[#F7E3B5]/60 px-2 py-0.5 font-bold text-[#5C1120]">
                 v{APP_VERSION}
               </span>
               <span className="font-tabular">
-                Device ID: <strong className="text-[#5C1120] dark:text-[#E5A93C]">{currentDeviceId}</strong>
+                Device ID:{' '}
+                <strong className="text-[#5C1120] dark:text-[#E5A93C]">{currentDeviceId}</strong>
               </span>
             </div>
           </div>
@@ -289,7 +290,9 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                   rel="noopener noreferrer"
                   className="flex items-center justify-between rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700"
                 >
-                  <span>{lang === 'ar' ? 'شروحات يوتيوب (YouTube)' : 'YouTube Tutorials'} (@TechHolool)</span>
+                  <span>
+                    {lang === 'ar' ? 'شروحات يوتيوب (YouTube)' : 'YouTube Tutorials'} (@TechHolool)
+                  </span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
                 <a
@@ -298,7 +301,9 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                   rel="noopener noreferrer"
                   className="flex items-center justify-between rounded-xl bg-neutral-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-black"
                 >
-                  <span>{lang === 'ar' ? 'فيديوهات تيك توك (TikTok)' : 'TikTok Tutorials'} (@techholool)</span>
+                  <span>
+                    {lang === 'ar' ? 'فيديوهات تيك توك (TikTok)' : 'TikTok Tutorials'} (@techholool)
+                  </span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </div>
@@ -376,7 +381,9 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                       {totalInstalls}
                     </div>
                     <div className="mt-1.5 text-[11px] text-neutral-500">
-                      Android: {byPlatform.Android} · Win: {byPlatform.Windows} · Linux: {byPlatform.Linux} · iOS: {byPlatform.iOS} · TV: {byPlatform['Smart TV']} · Web: {byPlatform.Web}
+                      Android: {byPlatform.Android} · Win: {byPlatform.Windows} · Linux:{' '}
+                      {byPlatform.Linux} · iOS: {byPlatform.iOS} · TV: {byPlatform['Smart TV']} ·
+                      Web: {byPlatform.Web}
                     </div>
                   </div>
 
@@ -413,7 +420,9 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                           <td className="font-tabular py-2 px-3 font-bold">{d.deviceId}</td>
                           <td className="py-2 px-3">{d.platform}</td>
                           <td className="font-tabular py-2 px-3">{d.firstSeenAt.slice(0, 10)}</td>
-                          <td className="font-tabular py-2 px-3">{d.lastSeenAt.slice(0, 16).replace('T', ' ')}</td>
+                          <td className="font-tabular py-2 px-3">
+                            {d.lastSeenAt.slice(0, 16).replace('T', ' ')}
+                          </td>
                           <td className="py-2 px-3 font-semibold">{d.licenseStatus}</td>
                         </tr>
                       ))}
@@ -438,8 +447,8 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                           ? 'الوضع المدفوع مُفعّل (يتطلب كود تفعيل مرتبط بالجهاز)'
                           : 'Paid Mode ACTIVE (requires device-bound key)'
                         : lang === 'ar'
-                        ? 'الوضع المفتوح المجاني مُفعّل حالياً'
-                        : 'Free Open Mode active by default'}
+                        ? 'فترة التجربة (شهر من التسجيل أو 100 فاتورة) مفعّلة مع ربط ومزامنة الأجهزة والفروع'
+                        : 'Free trial active (1 month or 100 invoices) with device & branch sync'}
                     </div>
                   </div>
                   <button
@@ -457,7 +466,9 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold">
-                    {lang === 'ar' ? 'رقم واتساب المطور لطلبات التفعيل' : 'Developer WhatsApp for License Requests'}
+                    {lang === 'ar'
+                      ? 'رقم واتساب المطور لطلبات التفعيل'
+                      : 'Developer WhatsApp for License Requests'}
                   </label>
                   <input
                     type="text"
@@ -589,10 +600,16 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                       onChange={(e) => setSelectedTier(e.target.value as LicenseTier)}
                       className="rounded-lg border border-[#C88A2E]/35 bg-white px-3 py-2 text-xs dark:bg-[#1D1014]"
                     >
+                      <option value="3m">{lang === 'ar' ? 'اشتراك 3 أشهر' : '3 Months'}</option>
+                      <option value="6m">{lang === 'ar' ? 'اشتراك 6 أشهر' : '6 Months'}</option>
+                      <option value="9m">{lang === 'ar' ? 'اشتراك 9 أشهر' : '9 Months'}</option>
+                      <option value="12m">{lang === 'ar' ? 'اشتراك 12 شهراً' : '12 Months'}</option>
                       <option value="trial">{lang === 'ar' ? 'تجريبي 7 أيام' : '7-Day Trial'}</option>
                       <option value="monthly">{lang === 'ar' ? 'اشتراك شهري' : 'Monthly'}</option>
                       <option value="yearly">{lang === 'ar' ? 'اشتراك سنوي' : 'Yearly'}</option>
-                      <option value="lifetime">{lang === 'ar' ? 'ترخيص مدى الحياة' : 'Lifetime'}</option>
+                      <option value="lifetime">
+                        {lang === 'ar' ? 'ترخيص مدى الحياة' : 'Lifetime'}
+                      </option>
                     </select>
                     <button
                       type="button"
@@ -616,8 +633,18 @@ export const AboutAndDeveloperModal: React.FC<AboutAndDevModalProps> = ({
                         }}
                         className="flex items-center gap-1 text-xs font-bold text-[#C88A2E]"
                       >
-                        {copiedKey ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                        {copiedKey ? (lang === 'ar' ? 'تم النسخ' : 'Copied') : (lang === 'ar' ? 'نسخ' : 'Copy')}
+                        {copiedKey ? (
+                          <Check className="h-4 w-4" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                        {copiedKey
+                          ? lang === 'ar'
+                            ? 'تم النسخ'
+                            : 'Copied'
+                          : lang === 'ar'
+                          ? 'نسخ'
+                          : 'Copy'}
                       </button>
                     </div>
                   )}
